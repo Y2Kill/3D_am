@@ -1213,14 +1213,14 @@ void Inspector::suggestions(QVBoxLayout* box, const Json& doc, bool compact) {
     box->addLayout(all);
     const bool supported = std::any_of(items.begin(), items.end(), [](const auto& item) { return item.value("problem", "").empty(); });
     if (supported || compact) {
-      auto* confirm = button(all, "confirmAll", tr("Confirm all"), "confirm", items);
+      auto* confirm = button(all, "confirmAll", tr("Confirm All"), "confirm", items);
       if (!supported) {
         confirm->setEnabled(false);
         confirm->setToolTip(tr("None of these suggestions can be confirmed."));
         confirm->setAccessibleDescription(confirm->toolTip());
       }
     }
-    button(all, "dismissAll", tr("Dismiss all"), "dismiss", items);
+    button(all, "dismissAll", tr("Dismiss All"), "dismiss", items);
     if (compact) all->addStretch();
   }
   for (const auto& s : items) {
@@ -1238,12 +1238,20 @@ void Inspector::suggestions(QVBoxLayout* box, const Json& doc, bool compact) {
     } else if (get(s, "owner_scope") != "asset") target.prepend(get(s, "owner_scope") + " " + get(s, "owner_id") + " · ");
     const auto& proposed = field(s, "value");
     const auto value = readableValues(proposed).join(", ");
+    if (compact) {
+      if (target == "tags") target = tr("Tag");
+      else if (target == "categories") target = tr("Category");
+      else if (!target.isEmpty()) target[0] = target[0].toUpper();
+    }
     auto title = tr("? Suggested %1 · %2").arg(target, value);
     auto* label = plain(title);
     auto basis = tr("%1 %2").arg(get(s, "handler"), get(s, "handler_version")).trimmed();
     const auto description = suggestionBasis(get(s, "basis"));
     if (!description.isEmpty()) basis += tr(" · Basis · %1").arg(description);
-    basis += tr(" · Confidence %1").arg(get(s, "confidence"));
+    bool known = false;
+    const auto confidence = get(s, "confidence").toDouble(&known);
+    const auto percent = known ? tr("%1 %").arg(QLocale().toString(100 * confidence, 'g', 6)) : QString();
+    if (known) basis += tr(" · Confidence %1").arg(compact ? percent : get(s, "confidence"));
     auto* line = new QHBoxLayout;
     if (compact) {
       auto* strip = new SuggestionRow;
@@ -1253,7 +1261,7 @@ void Inspector::suggestions(QVBoxLayout* box, const Json& doc, bool compact) {
       strip->line->addLayout(strip->actions);
       strip->actions->addLayout(line);
       strip->actions->addStretch();
-      label->setText(tr("%1 · %2 · Confidence %3").arg(target, value, get(s, "confidence")));
+      label->setText(target + " · " + value + (known ? " · " + percent : QString()));
       label->setToolTip(plainTip(basis));
       label->setAccessibleDescription(basis);
       title += " · " + basis;
@@ -1273,9 +1281,22 @@ void Inspector::suggestions(QVBoxLayout* box, const Json& doc, bool compact) {
     }
     auto* dismiss = button(line, "dismissSuggestion", tr("Dismiss"), "dismiss", rows);
     dismiss->setAccessibleDescription(title);
-    if (problem.empty())
-      button(compact ? static_cast<QBoxLayout*>(line) : box, "rejectSuggestion", tr("Record rejection"), "reject", rows)
-          ->setAccessibleDescription(title);
+    if (problem.empty() && compact) {
+      auto* more = new QPushButton(tr("More"));
+      more->setObjectName("suggestionMore");
+      more->setAccessibleDescription(title);
+      more->setEnabled(enabled);
+      if (!enabled) more->setToolTip(editHint());
+      auto* menu = new QMenu(more);
+      menu->setObjectName("suggestionMenu");
+      auto* reject = menu->addAction(tr("Record Rejection"));
+      reject->setObjectName("rejectSuggestion");
+      connect(reject, &QAction::triggered, this, [this, rows] { window->drafts->review(data, rows, "reject"); });
+      more->setMenu(menu);
+      line->addWidget(more);
+    } else if (problem.empty()) {
+      button(box, "rejectSuggestion", tr("Record Rejection"), "reject", rows)->setAccessibleDescription(title);
+    }
     if (!problem.empty()) {
       auto reason = guiMessage(problem);
       if (!compact) label->setToolTip(reason);
@@ -1293,7 +1314,13 @@ void Inspector::render(const Json& doc) {
   clearFields();
   heading->hide();
   const auto& a = catalog->model->row(row);
-  auto* edit = new QPushButton(tr("Edit details…"));
+  const auto rows = details(doc);
+  for (const auto& entry : rows) if (entry.key == "title") {
+    if (editing == entry.key) dockInput = fieldEditor(fields, entry, true);
+    else readRow(fields, entry);
+  }
+  badges(states(a), true);
+  auto* edit = new QPushButton(tr("Edit Details…"));
   edit->setObjectName("editDetails");
   edit->setToolTip(editHint());
   const bool foreign = a.library != catalog->library;
@@ -1304,7 +1331,7 @@ void Inspector::render(const Json& doc) {
   }
   if (foreign) connect(edit, &QPushButton::clicked, window, &MainWindow::editOther);
   else connect(edit, &QPushButton::clicked, this, &Inspector::openEditor);
-  fields->addWidget(edit);
+  fields->addWidget(edit, 0, Qt::AlignLeft);
   if (a.marked) {
     auto* attentionInput = new QLineEdit(a.note);
     attentionInput->setObjectName("attentionNote");
@@ -1351,11 +1378,10 @@ void Inspector::render(const Json& doc) {
       fields->addWidget(actions);
     }
   }
-  const auto rows = details(doc);
   QList<Detail> missing;
   auto addRows = [&](QVBoxLayout* box, const QString& sectionId) {
     for (const auto& entry : rows) {
-      if (entry.section != sectionId) continue;
+      if (entry.key == "title" || entry.section != sectionId) continue;
       if (editing == entry.key) dockInput = fieldEditor(box, entry, true);
       else if (sectionId.isEmpty() || !entry.missing() || entry.changed()) readRow(box, entry);
       else if (entry.supported()) missing.append(entry);
@@ -1369,7 +1395,6 @@ void Inspector::render(const Json& doc) {
   addRows(top, {});
   fields->addWidget(main);
   badges(a.formats.split(", ", Qt::SkipEmptyParts));
-  badges(states(a), true);
   const auto& asset = field(doc, "asset");
   const auto& m = field(asset, "metadata");
   auto section = [&](QString id, QString title, auto fill) {
@@ -1483,7 +1508,7 @@ void Inspector::render(const Json& doc) {
   auto* count = plain(tr("%1 unwritten changes").arg(changes));
   count->setObjectName("changeCount");
   fields->addWidget(count);
-  auto* write = new QPushButton(tr("Write changes"));
+  auto* write = new QPushButton(tr("Write Changes"));
   write->setObjectName("writeDetails");
   write->setEnabled(changes && window->drafts->canWrite());
   connect(write, &QPushButton::clicked, window->drafts, &DraftQueue::writeAll);
@@ -1692,8 +1717,8 @@ void Inspector::load(int i, QString selected, Inspector* source) {
   setHeading(a.title);
   if (owner) updateNavigation();
   if (fields && !same) {
-    badges(a.formats.split(", ", Qt::SkipEmptyParts));
     badges(states(a), true);
+    badges(a.formats.split(", ", Qt::SkipEmptyParts));
   }
   if (nearby.contains(i)) {
     populate(nearby.take(i));

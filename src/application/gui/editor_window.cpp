@@ -1,4 +1,6 @@
 #include "inspector.hpp"
+#include "window_rules.hpp"
+#include <QToolButton>
 #include "separate_window.hpp"
 
 #include "catalog.hpp"
@@ -44,7 +46,7 @@ class FieldRow final : public QWidget {
   void resizeEvent(QResizeEvent* event) override {
     const int column = fontMetrics().horizontalAdvance(Inspector::tr("Tags and categories"));
     const int input = fontMetrics().horizontalAdvance(Inspector::tr("Search category paths")) +
-                      fontMetrics().horizontalAdvance(Inspector::tr("Record rejection")) +
+                      fontMetrics().horizontalAdvance(Inspector::tr("More")) +
                       fontMetrics().horizontalAdvance(Inspector::tr("Confirm")) +
                       fontMetrics().horizontalAdvance(Inspector::tr("Dismiss"));
     const bool narrow = event->size().width() < column + input + row->spacing();
@@ -107,7 +109,9 @@ void retire(QWidget* widget) {
 struct Inspector::EditorWindow final : QWidget {
   Inspector* source;
   QLabel *title, *cover, *summary, *reason, *count, *problem;
-  QPushButton *previous, *next, *write, *discard, *error;
+  QToolButton *previous, *next;
+  QLabel* position;
+  QPushButton *write, *discard, *error;
   QWidget *warning, *body;
   QListWidget* sections;
   QScrollArea* scroll;
@@ -127,9 +131,10 @@ struct Inspector::EditorWindow final : QWidget {
   }
   explicit EditorWindow(Inspector* inspector) : QWidget(inspector->window, Qt::Window), source(inspector) {
     setObjectName("detailsWindow");
-    setWindowTitle(Inspector::tr("Edit details"));
+    setWindowTitle(Inspector::tr("Edit Details"));
     resize(900, 700);
     auto* layout = new QVBoxLayout(this);
+    rules::applySpacing(layout);
     auto* header = new QHBoxLayout;
     layout->addLayout(header);
     cover = caption();
@@ -156,15 +161,30 @@ struct Inspector::EditorWindow final : QWidget {
       box->addWidget(b);
       return b;
     };
-    previous = button(header, Inspector::tr("Previous"), "previousAsset", [this] { moveAsset(-1); });
-    next = button(header, Inspector::tr("Next"), "nextAsset", [this] { moveAsset(1); });
+    auto arrow = [this, header](QString id, QString glyph, QString name, int step) {
+      auto* key = new QToolButton;
+      key->setObjectName(id);
+      key->setText(glyph);
+      key->setAccessibleName(name);
+      key->setFocusPolicy(Qt::StrongFocus);
+      header->addWidget(key);
+      connect(key, &QToolButton::clicked, this, [this, step] { moveAsset(step); });
+      return key;
+    };
+    previous = arrow("editorPrevious", "‹", Inspector::tr("Previous asset"), -1);
+    position = new QLabel;
+    position->setObjectName("editorPosition");
+    header->addWidget(position);
+    next = arrow("editorNext", "›", Inspector::tr("Next asset"), 1);
+    connect(source->catalog->model, &AssetListModel::countChanged, this, [this] { updatePosition(); });
     connect(source->catalog->model, &AssetListModel::inserted, this, [this](int) {
       if (waiting) moveAsset(1);
+      updatePosition();
     });
     connect(source->catalog->model, &AssetListModel::coverReady, this, [this](int index) {
       if (index == source->row) showCover();
     });
-    connect(source->catalog->model, &AssetListModel::failed, this, [this] { waiting = false; });
+    connect(source->catalog->model, &AssetListModel::failed, this, [this] { waiting = false; updatePosition(); });
     warning = new QWidget;
     warning->setObjectName("editorConflict");
     auto* actions = new QHBoxLayout(warning);
@@ -193,7 +213,7 @@ struct Inspector::EditorWindow final : QWidget {
     scroll->setFrameShape(QFrame::NoFrame);
     const int actionsWidth = QPushButton(Inspector::tr("Confirm")).sizeHint().width() +
                              QPushButton(Inspector::tr("Dismiss")).sizeHint().width() +
-                             QPushButton(Inspector::tr("Record rejection")).sizeHint().width();
+                             QPushButton(Inspector::tr("More")).sizeHint().width();
     scroll->setMinimumWidth(actionsWidth + 4 * fontMetrics().height());
     scroll->setMinimumHeight(3 * (fontMetrics().height() + previous->sizeHint().height() + layout->spacing()));
     split->addWidget(scroll, 1);
@@ -215,7 +235,7 @@ struct Inspector::EditorWindow final : QWidget {
       group->installEventFilter(this);
       group->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
       auto* box = new QVBoxLayout(group);
-      box->setContentsMargins(8, 8, 8, 8);
+      rules::applySpacing(box, rules::gap);
       if (!groups.isEmpty()) {
         auto* divider = new QFrame;
         divider->setFrameShape(QFrame::HLine);
@@ -258,7 +278,8 @@ struct Inspector::EditorWindow final : QWidget {
     count->setSizePolicy(policy);
     footer->addWidget(count, 1);
     auto save = [this] { if (write->isEnabled()) source->window->drafts->writeAll(); };
-    write = button(footer, Inspector::tr("Write changes"), "editorWrite", save);
+    write = button(footer, Inspector::tr("Write Changes"), "editorWrite", save);
+    write->setDefault(true);
     new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_S), this, save);
     discard = button(footer, Inspector::tr("Discard"), "editorDiscard", [this] { discardAsset(); });
     button(footer, Inspector::tr("Close"), "editorClose", [this] { close(); });
@@ -276,9 +297,11 @@ struct Inspector::EditorWindow final : QWidget {
     waiting = false;
     if (asset.isEmpty() || source->row < 0 || !source->flushInputs()) return;
     const int index = source->row + delta;
-    if (index == c->model->rowCount() && c->model->more()) {
+    if (index == c->model->rowCount() && (c->model->more() || c->model->canRetryPage())) {
       waiting = true;
-      c->model->fetch();
+      updatePosition();
+      if (c->model->canRetryPage()) c->model->retryPage();
+      else c->model->fetch();
     } else if (index >= 0 && index < c->model->rowCount()) {
       c->selection->setCurrentIndex(c->model->index(index, 0),
                                     QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
@@ -308,8 +331,19 @@ struct Inspector::EditorWindow final : QWidget {
     anchor = nullptr;
     scroll->verticalScrollBar()->setValue(0);
   }
+  size_t changesPending() const {
+    size_t changes = source->window->drafts->changeCount(asset);
+    for (auto* input : source->windowInputs)
+      if (input->pending()) ++changes;
+    return changes;
+  }
   void discardAsset() {
     const auto id = asset;
+    const auto n = changesPending();
+    if (n > 1 && !rules::ask(this, "editorDiscardQuestion", Inspector::tr("Discard Changes"),
+        Inspector::tr("Discard %1 unwritten changes to “%2”?").arg(n).arg(title->text()),
+        Inspector::tr("This cannot be undone."), Inspector::tr("Discard"))) return;
+    if (asset != id) return;
     clear();
     source->window->drafts->discard(id);
     source->refreshDraft();
@@ -323,11 +357,11 @@ struct Inspector::EditorWindow final : QWidget {
   }
   void status() {
     const auto* queue = source->window->drafts;
-    const auto changes = queue->changeCount(asset);
+    const auto changes = changesPending();
     count->setVisible(changes > 0);
-    count->setText(Inspector::tr("%1 unwritten changes").arg(changes));
+    count->setText(changes == 1 ? Inspector::tr("1 unwritten change") : Inspector::tr("%1 unwritten changes").arg(changes));
     write->setEnabled(!asset.isEmpty() && source->canEdit() && !source->storageReadOnly && queue->canWrite());
-    discard->setEnabled(!asset.isEmpty() && ((changes && queue->canDiscard()) || (!changes && source->hasInput())));
+    discard->setEnabled(!asset.isEmpty() && ((changes && queue->canDiscard()) || (!queue->changeCount(asset) && source->hasInput())));
     error->hide();
     for (auto* field : source->windowInputs) {
       if (field->error->isHidden()) continue;
@@ -409,6 +443,20 @@ struct Inspector::EditorWindow final : QWidget {
     };
   }
 
+  void updatePosition() {
+    const bool valid = !asset.isEmpty() && source->row >= 0;
+    previous->setEnabled(valid && source->row > 0);
+    const auto* model = source->catalog->model;
+    next->setEnabled(valid && !waiting && (source->row + 1 < model->rowCount() || model->more() || model->canRetryPage()));
+    previous->setToolTip(previous->isEnabled() ? previous->accessibleName() : Inspector::tr("First asset"));
+    next->setToolTip(next->isEnabled() ? next->accessibleName() : Inspector::tr("Last asset"));
+    const auto total = model->total();
+    const auto number = QLocale().toString(source->row + 1);
+    position->setText(!valid ? QString() : total == -2 ? number : Inspector::tr("%1 of %2").arg(
+        number, total == -1 ? QStringLiteral("…") : QLocale().toString(qlonglong(total))));
+    position->setToolTip(total == -2 ? Inspector::tr("Count unavailable") : QString());
+  }
+
   void updateAsset(const Json& doc) {
     const bool valid = !doc.empty() && source->row >= 0;
     const auto id = valid ? source->editedAsset() : QString();
@@ -416,9 +464,7 @@ struct Inspector::EditorWindow final : QWidget {
     asset = id;
     body->setVisible(valid);
     warning->hide();
-    previous->setEnabled(valid && source->row > 0);
-    const auto* model = source->catalog->model;
-    next->setEnabled(valid && (source->row + 1 < model->rowCount() || model->more()));
+    updatePosition();
     if (!valid) {
       title->clear();
       summary->clear();
@@ -429,7 +475,7 @@ struct Inspector::EditorWindow final : QWidget {
       status();
       return;
     }
-    const auto& a = model->row(source->row);
+    const auto& a = source->catalog->model->row(source->row);
     title->setText(source->heading->text());
     title->setToolTip(title->text().toHtmlEscaped());
     summary->setText(Inspector::tr("%1 files · %2").arg(QLocale().toString(a.files), a.sizeText()));
@@ -476,6 +522,8 @@ struct Inspector::EditorWindow final : QWidget {
         shown.remove(k);
         retire(slotsByKey.take(k));
       }
+    const auto proposals = doc.contains("suggestions") ? doc.at("suggestions").size() : 0;
+    sections->item(2)->setText(proposals ? Inspector::tr("Suggestions  %1").arg(proposals) : Inspector::tr("Suggestions"));
     auto* suggestions = groups.value("suggestions");
     if (suggestions->count()) retire(suggestions->itemAt(0)->widget());
     auto* cards = new FieldRow(Inspector::tr("Suggestions"));

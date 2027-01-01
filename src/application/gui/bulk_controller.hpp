@@ -17,7 +17,9 @@ class QProgressBar;
 class QPushButton;
 class QListWidget;
 
-int renderBulkPlan(QListWidget*, QLabel*, const AssetNames&, const am::metadata::Json&);
+class QTableWidget;
+int renderBulkPlan(QTableWidget*, QLabel*, const AssetNames&, const am::metadata::Json&, QString verb = {},
+                   const QSet<QString>& fileFields = {});
 
 // Selection and draft state stay on the GUI thread.
 class BulkController final : public QObject {
@@ -35,13 +37,15 @@ class BulkController final : public QObject {
   bool busy() const { return preparing || inspecting || writingLibrary(); }
   bool available(std::string_view id) const;
   void execute(std::string_view id);
-  void reviewManager(app::WindowBulk);
+  using Return = std::function<void(bool checkAgain)>;
+  void reviewManager(app::WindowBulk, Return);
   bool editLibrary(am::metadata::Request, std::function<void(QString)>);
   void review(app::WindowBulk, std::function<void()> accepted);
  signals:
   void finished();
   void activityChanged();
  private:
+  friend void exerciseAssetEdits(bool);
   QThreadPool worker;
   std::mutex progressMutex;
   std::optional<am::metadata::BulkStep> latest;
@@ -56,7 +60,7 @@ class BulkController final : public QObject {
   QPushButton *cancelButton, *selectButton, *undoButton, *showButton;
   QListWidget* errors;
   QSet<QString> unsuccessful;
-  std::vector<std::string> undo;
+  std::vector<std::string> undo, originalIds;
   app::WindowBulk current;
   AssetNames names;
   app::BulkTargets outstanding;
@@ -67,7 +71,9 @@ class BulkController final : public QObject {
   bool preparing = false, running = false, inspecting = false, closing = false;
   void inspect(app::WindowBulk);
   std::function<void()> onAccept;
-  void begin(app::WindowBulk, std::function<void()> accepted = {});
+  Return returnToForm;
+  void edit(app::WindowBulk, std::function<bool(app::WindowBulk&)>);
+  void begin(app::WindowBulk, std::function<void()> accepted = {}, Return = {});
   void launch();
   void showPlan();
   void startJob();

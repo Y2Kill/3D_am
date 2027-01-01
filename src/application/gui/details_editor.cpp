@@ -1,4 +1,5 @@
 #include "inspector.hpp"
+#include "window_rules.hpp"
 #include "am/services/model_axis.hpp"
 #include "file_actions.hpp"
 #include "source_input.hpp"
@@ -168,13 +169,11 @@ void EditorInputs::focus() {
 }
 
 namespace {
-struct Scalar {
-  QWidget* control;
-  QLineEdit* unit;
-  std::function<J()> read;
-};
-
-Scalar scalar(QVBoxLayout* box, QString name, QString title, const J& def, const J& current,
+QString optionLabel(const J& v) {
+  const auto name = display(v.at("label"));
+  return v.value("deprecated", false) ? Inspector::tr("%1 (deprecated)").arg(name) : name;
+}
+ScalarInput scalar(QVBoxLayout* box, QString name, QString title, const J& def, const J& current,
               const J& value, const std::string& type, const QList<QPair<QString, QString>>& files = {}, bool single = false) {
   std::function<J()> read;
   QWidget* control = nullptr;
@@ -187,7 +186,7 @@ Scalar scalar(QVBoxLayout* box, QString name, QString title, const J& def, const
       choice->addItem(Inspector::tr("True"), "true");
       choice->addItem(Inspector::tr("False"), "false");
     } else for (const auto& v : def.at("options")) {
-      choice->addItem(display(v.at("label")), display(v.at("id")));
+      choice->addItem(optionLabel(v), display(v.at("id")));
       choice->setItemData(choice->count() - 1, plainTip(display(v.at("id"))), Qt::ToolTipRole);
     }
     const auto original = std::max(0, choice->findData(display(value)));
@@ -202,7 +201,7 @@ Scalar scalar(QVBoxLayout* box, QString name, QString title, const J& def, const
   } else if (type == "multi_enum") {
     auto* list = new QListWidget;
     for (const auto& v : def.at("options")) {
-      auto* item = new QListWidgetItem(display(v.at("label")), list);
+      auto* item = new QListWidgetItem(optionLabel(v), list);
       item->setData(Qt::UserRole, display(v.at("id")));
       item->setToolTip(plainTip(display(v.at("id"))));
       item->setCheckState(std::find(value.begin(), value.end(), v.at("id")) == value.end() ? Qt::Unchecked : Qt::Checked);
@@ -569,6 +568,11 @@ void chipAction(QHBoxLayout* row, QString title, QString id, QString accessible,
   auto* b = button(title, id, act);
   b->setFixedWidth(std::max(b->sizeHint().height(), b->fontMetrics().horizontalAdvance(title) +
                             2 * b->style()->pixelMetric(QStyle::PM_ButtonMargin)));
+  if (title == QStringLiteral("×")) {
+    b->setFlat(true);
+    row->parentWidget()->setBackgroundRole(QPalette::AlternateBase);
+    row->parentWidget()->setAutoFillBackground(true);
+  }
   b->setAccessibleName(accessible);
   b->setToolTip(accessible.toHtmlEscaped());
   key(b, Qt::Key_Delete, act);
@@ -600,6 +604,18 @@ J definitions(J local, const J& library) {
   return result;
 }
 } // namespace
+
+bool validRelation(const QString& text) {
+  // manifest-1.0.schema.json, relKey. The vocabulary is open.
+  static const QRegularExpression rel(R"(^(?:[a-z][a-z0-9_-]{0,63}|plugin:(?=[^:]{3,96}:)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+:(?=[^:]{1,64}$)[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*)\z)");
+  return rel.match(text).hasMatch();
+}
+ScalarInput bulkScalar(QVBoxLayout* box, QString title, const nlohmann::json& def) {
+  return scalar(box, "bulkValue", title, def, {}, {}, def.value("type", ""), {}, true);
+}
+QString validateInput(const nlohmann::json& def, const std::string& type, const nlohmann::json& value, QLineEdit* unit) {
+  return validateScalar(def, type, value, unit);
+}
 
 void NewAsset::classification(QVBoxLayout* box, bool category) {
   auto* values = category ? &categories : &tags;
@@ -785,7 +801,7 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
   header->addWidget(title, 1);
   // These sections hold one field, so its name would repeat the heading.
   const bool headed = (entry.section == "description" || entry.section == "links") && !entry.changed();
-  title->setHidden(headed);
+  title->setHidden(headed || entry.key == "title");
   host->setFocusPolicy(Qt::StrongFocus);
   if (canEdit() && entry.supported()) {
     auto* pencil = new QToolButton;
@@ -854,6 +870,14 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     else layout->addWidget(rows);
   } else {
     auto* l = label(value);
+    if (entry.key == "title") {
+      auto f = l->font();
+      f.setBold(true);
+      f.setPointSizeF(f.pointSizeF() * 1.15);
+      l->setFont(f);
+      header->insertWidget(0, l, 1);
+      if (entry.changed()) header->insertWidget(1, label(tr("Not written")));
+    }
     l->setObjectName("value-" + entry.key);
     auto policy = l->sizePolicy();  // Keeps the height-for-width flag of a wrapped label.
     policy.setHorizontalPolicy(QSizePolicy::Ignored);
@@ -861,7 +885,7 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     selectable(l);
     copy(l);
     if (headed) header->insertWidget(0, l, 1);
-    else layout->addWidget(l);
+    else if (entry.key != "title") layout->addWidget(l);
   }
   for (auto* l : host->findChildren<QLabel*>()) {
     l->setProperty("detailRow", QVariant::fromValue(host));
@@ -1289,7 +1313,7 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
       auto* edit = append(item);
       if (!host->primary) host->primary = edit;
     }
-    auto* add = button(authors ? tr("+ Add author") : tr("+ Add link"), "add-" + k, [=] {
+    auto* add = button(authors ? tr("Add Author") : tr("Add Link"), "add-" + k, [=] {
       append(J::object())->setFocus();
     });
     layout->addWidget(add, 0, inlineEdit ? Qt::Alignment{} : Qt::AlignLeft);
@@ -1327,11 +1351,9 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     collect = [=](J& out, bool) {
       QList<QList<QLineEdit*>> inputs;
       out = read(&inputs);
-      // manifest-1.0.schema.json, relKey. The vocabulary is open.
-      static const QRegularExpression rel(R"(^(?:[a-z][a-z0-9_-]{0,63}|plugin:(?=[^:]{3,96}:)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+:(?=[^:]{1,64}$)[a-z][a-z0-9_]*(?:[.-][a-z0-9_]+)*)\z)");
       if (!authors) for (qsizetype n = 0; n < inputs.size(); ++n) {
         const auto& item = out.at(static_cast<size_t>(n));
-        if (!rel.match(display(item.at("rel"))).hasMatch()) {
+        if (!validRelation(display(item.at("rel")))) {
           host->invalid = inputs[n][1];
           return tr("Enter a valid relation key.");
         }
@@ -1380,7 +1402,8 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     collect = [=](J& out, bool) {
       auto v = read();
       if (inlineEdit && ((v == "" && value != "") || (v.is_array() && v.empty()))) v = nullptr;
-      if (k.startsWith("license.") && v == "") return tr("Enter a value or remove this field.");
+      if (!inlineEdit && v == "" && (k.startsWith("license.") ||
+          (entry.type != "string" && entry.type != "text"))) v = nullptr;
       if (entry.type == "datetime" && !v.is_null()) {
         static const QRegularExpression utc(R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z\z)");
         if (!utc.match(display(v)).hasMatch()) return tr("Enter a UTC timestamp such as 2026-01-01T12:30:00Z.");
@@ -1425,7 +1448,9 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     return problem.isEmpty();
   };
   if (!inlineEdit) {
-    if (!classification && k != "authors" && k != "links") {
+    const bool canErase = k.startsWith("license.") && entry.type != "file_ref";
+    if (!canErase && (entry.type == "string" || entry.type == "text" || entry.type == "date" ||
+        entry.type == "boolean" || entry.type == "file_ref" || entry.type == "enum" || entry.type == "multi_enum")) {
       auto* remove = button(tr("×"), name + "Clear", [this, host, entry] {
         auto problem = applyValue(entry, nullptr);
         if (problem.isEmpty()) host->cancel();
@@ -1433,7 +1458,17 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
       });
       remove->setFixedWidth(remove->sizeHint().height());
       remove->setAccessibleName(tr("Remove %1").arg(entry.title));
-      header->addWidget(remove);
+      remove->setFlat(true);
+      remove->setToolTip(remove->accessibleName());
+      auto* frame = new QFrame;
+      frame->setFrameShape(QFrame::StyledPanel);
+      auto* inside = new QHBoxLayout(frame);
+      inside->setContentsMargins(0, 0, 0, 0);
+      inside->setSpacing(0);
+      layout->removeWidget(host->primary);
+      inside->addWidget(host->primary, 1);
+      inside->addWidget(remove, 0, Qt::AlignTop);
+      layout->insertWidget(0, frame);
     }
   }
   if (inlineEdit) {
@@ -1577,7 +1612,7 @@ void Inspector::selectionEditor(const Json& selection) {
   total->setObjectName("selectionChanges");
   std::vector<std::string> ids;
   for (const auto& r : rows) ids.push_back(r.at("id").get<std::string>());
-  auto* review = button(tr("Review changes…"), "reviewChanges", [this, ids, pending] {
+  auto* review = button(tr("Review Changes…"), "reviewChanges", [this, ids, pending] {
     app::WindowBulk request;
     request.ids = ids;
     for (const auto& [_, r] : pending->actions) {

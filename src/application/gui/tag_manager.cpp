@@ -1,3 +1,4 @@
+#include "edit_form.hpp"
 #include "window_rules.hpp"
 #include "tag_manager.hpp"
 #include "separate_window.hpp"
@@ -43,6 +44,7 @@
 #include <set>
 #include <utility>
 
+using rules::Form;
 namespace query = am::catalog::query;
 namespace {
 QString text(const std::string& s) { return QString::fromStdString(s); }
@@ -143,88 +145,6 @@ void assetSection(QVBoxLayout* box) {
   rules::addSection(box, TagManager::tr("On assets"),
       TagManager::tr("Rewrites asset files. You check the list first. No undo."));
 }
-
-class Form final : public QDialog {
- public:
-  QFormLayout* rows = new QFormLayout;
-  QLabel* error = info();
-  QPushButton* submit;
-  std::function<void()> validate;
-  Form(QWidget* parent, const QString& id, const QString& title, const QString& verb) : QDialog(parent) {
-    setObjectName(id);
-    setWindowTitle(title);
-    auto* layout = new QVBoxLayout(this);
-    rules::applySpacing(layout);
-    layout->addStrut(qMin(rules::questionWidth, screen()->availableGeometry().width() - 4) - 2 * rules::margin);
-    rows->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    rows->setSpacing(rules::gap);
-    layout->addLayout(rows);
-    error->setObjectName("formError");
-    error->hide();
-    layout->addWidget(error);
-    auto* choices = new QDialogButtonBox(QDialogButtonBox::Cancel);
-    submit = choices->addButton(verb, QDialogButtonBox::AcceptRole);
-    submit->setObjectName("formSubmit");
-    layout->addWidget(choices);
-    submit->setDefault(true);
-    connect(choices, &QDialogButtonBox::accepted, this, [this] { if (validate) validate(); });
-    connect(choices, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  }
-  QLineEdit* input(QString id, QString label, QString value = {}) {
-    auto* field = new QLineEdit(value);
-    field->setObjectName(id);
-    rows->addRow(label, field);
-    return field;
-  }
-  void fail(const QString& reason, QWidget* field = nullptr) {
-    if (field) {
-      int row, anchor;
-      QFormLayout::ItemRole role;
-      QWidget* target = field;
-      while (rows->indexOf(target) < 0 && target->parentWidget() && target->parentWidget() != this)
-        target = target->parentWidget();
-      rows->getWidgetPosition(target, &row, &role);
-      if (row >= 0) {
-        if (rows->indexOf(error) >= 0) {
-          const auto old = rows->takeRow(error);
-          delete old.fieldItem;
-        } else layout()->removeWidget(error);
-        rows->getWidgetPosition(target, &anchor, &role);
-        rows->insertRow(anchor + 1, error);
-      }
-      field->setFocus();
-    }
-    error->setText(reason);
-    error->show();
-    rules::sizeToContents(*this);
-  }
-  std::function<void(QString)> saving() {
-    setEnabled(false);
-    return [form = QPointer<Form>(this)](QString reason) {
-      if (!form) return;
-      form->setEnabled(true);
-      if (reason.isEmpty()) form->accept();
-      else form->fail(reason);
-    };
-  }
-  void reject() override { if (isEnabled()) QDialog::reject(); }
-  int run() {
-    // The button box is constructed before the form fields. Start in the first
-    // editable row and keep Cancel as the default for destructive questions.
-    auto* cancel = findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel);
-    if (cancel->isDefault()) { submit->setAutoDefault(false); cancel->setFocus(); }
-    else {
-      submit->setDefault(true);
-      auto* first = findChild<QLineEdit*>();
-      if (first && !first->isReadOnly()) first->setFocus();
-      else if (auto* picker = findChild<QTreeWidget*>()) picker->setFocus();
-      else submit->setFocus();
-    }
-    rows->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    rules::sizeToContents(*this);
-    return exec();
-  }
-};
 
 bool isPlugin(const query::Json& definition) {
   return definition.value("type", "").starts_with("plugin:") || definition.value("id", "").starts_with("plugin:");
@@ -770,13 +690,19 @@ void TagManager::lookup(std::vector<Filter> filters, std::function<void(std::vec
   });
 }
 
-void TagManager::plan(app::WindowBulk request, Filter selectionFilter) {
-  lookup({selectionFilter}, [this, original = selected, request = std::move(request)](std::vector<Assets> result) mutable {
+void TagManager::plan(app::WindowBulk request, Filter selectionFilter, std::function<void()> back) {
+  lookup({selectionFilter}, [this, original = selected, selectionFilter, back, request = std::move(request)](std::vector<Assets> result) mutable {
     if (!validSelection(original)) return message(tr("This selection is no longer available."));
     request.ids = std::move(result.front().active);
     request.keptInTrash = result.front().trash.size();
     request.confirmed = true;
-    window->bulk->reviewManager(std::move(request));
+    window->bulk->reviewManager(request, [this, guard = QPointer<TagManager>(this), original, selectionFilter, request, back](bool again) {
+      if (!guard) return;
+      if (!validSelection(original)) return message(tr("This selection is no longer available."));
+      if (again) plan(request, selectionFilter, back);
+      else if (back) back();
+      else raise();
+    });
   });
 }
 
@@ -1097,7 +1023,7 @@ void TagManager::unlinkTag() {
   form.run();
 }
 
-void TagManager::replaceTags(bool unify, QString initial) {
+void TagManager::replaceTags(bool unify, QString initial, bool keepLink) {
   const auto original = selected;
   const bool multi = selected.size() > 1;
   auto keys = tagKeys(multi);
@@ -1142,7 +1068,7 @@ void TagManager::replaceTags(bool unify, QString initial) {
       keep = new QCheckBox(multi ? tr("Keep the other tags as synonyms") :
                            tr("Keep “%1” as a synonym").arg(text(tag.display).replace("&", "&&")));
       keep->setObjectName("keepSynonym");
-      keep->setChecked(true);
+      keep->setChecked(keepLink);
       form.rows->addRow(keep);
     }
     auto* error = form.error;
@@ -1188,10 +1114,15 @@ void TagManager::replaceTags(bool unify, QString initial) {
     if (!form.run()) return;
   }
   if (switchForm) return replaceTags(true, initial);
+  replacePlan(unify, keys, to, link);
+}
+
+void TagManager::replacePlan(bool unify, std::vector<std::string> keys, std::string to, bool link) {
+  const auto original = selected;
   std::vector<Filter> filters;
   for (const auto& k : keys)
     filters.push_back({unify ? Filter::Kind::other_spellings : Filter::Kind::tags, {k}, to});
-  lookup(std::move(filters), [this, keys, to, link, original](std::vector<Assets> results) {
+  lookup(std::move(filters), [this, keys, to, link, original, unify](std::vector<Assets> results) {
     if (!validSelection(original)) return message(tr("This selection is no longer available."));
     std::set<std::string> active, trash;
     app::WindowBulk request;
@@ -1207,7 +1138,12 @@ void TagManager::replaceTags(bool unify, QString initial) {
     request.ids.assign(active.begin(), active.end());
     request.keptInTrash = trash.size();
     if (link) request.link = Request{"tag", "merge", to, {{"tags", keys}}, {}, {}};
-    window->bulk->reviewManager(std::move(request));
+    window->bulk->reviewManager(request, [this, guard = QPointer<TagManager>(this), original, keys, to, link, unify](bool again) {
+      if (!guard) return;
+      if (!validSelection(original)) return message(tr("This selection is no longer available."));
+      if (again) replacePlan(unify, keys, to, link);
+      else replaceTags(unify, text(to), link);
+    });
   });
 }
 
@@ -1270,14 +1206,14 @@ QWidget* TagManager::createCategories() {
   return panel;
 }
 
-void TagManager::editPath(PathMode mode) {
+void TagManager::editPath(PathMode mode, std::vector<std::string> initial) {
   const bool add = mode == PathMode::Add, move = mode == PathMode::Move;
   const auto source = currentPath();
   const auto original = selected;
   Form form(this, add ? "category" : move ? "move" : "editCategory",
             add ? tr("Add Category") : move ? tr("Rename or Move") : tr("Label and Order"),
             add ? tr("Add") : move ? tr("Review Changes…") : tr("Save"));
-  auto parent = source;
+  auto parent = initial.empty() ? source : initial;
   if (move) parent.pop_back();
   auto* preview = info();
   preview->setObjectName("categoryPreview");
@@ -1303,7 +1239,7 @@ void TagManager::editPath(PathMode mode) {
   std::vector<Path> paths{{}};
   QStringList labels{pathLabel({})};
   if (add || move) {
-    name = form.input("categoryName", tr("Name"), move ? text(source.back()) : QString());
+    name = form.input("categoryName", tr("Name"), move ? text(initial.empty() ? source.back() : initial.back()) : QString());
     name->selectAll();
     auto* container = new QWidget;
     auto* line = new QHBoxLayout(container);
@@ -1332,27 +1268,8 @@ void TagManager::editPath(PathMode mode) {
       update();
     });
     connect(choose, &QPushButton::clicked, &form, [&] {
-      Form picker(&form, "chooseInside", tr("Choose Category"), tr("Choose"));
-      auto* view = new QTreeWidget;
-      view->setAccessibleName(tr("Inside"));
-      view->setHeaderHidden(true);
-      rules::styleView(view);
-      picker.rows->addRow(view);
-      std::map<Path, QTreeWidgetItem*> nodes;
-      for (size_t i = 0; i < paths.size(); ++i) {
-        auto prefix = paths[i];
-        if (i) prefix.pop_back();
-        auto* item = new QTreeWidgetItem(i ? nodes.at(prefix) : view->invisibleRootItem(),
-                                         {i ? text(paths[i].back()) : labels.front()});
-        item->setData(0, Qt::UserRole, int(i));
-        nodes.emplace(paths[i], item);
-        if (paths[i] == parent) view->setCurrentItem(item);
-      }
-      view->expandAll();
-      picker.validate = [&] { if (view->currentItem()) picker.accept(); };
-      connect(view, &QTreeWidget::itemDoubleClicked, &picker, &QDialog::accept);
-      if (!picker.run()) return;
-      auto index = view->currentItem()->data(0, Qt::UserRole).toInt();
+      const int index = pickCategory(form, "chooseInside", tr("Inside"), paths, labels, parent, tr("Choose Category"), tr("Choose"));
+      if (index < 0) return;
       inside->setText(labels.at(index));
       parent = paths[index];
       resolved = true;
@@ -1417,7 +1334,9 @@ void TagManager::editPath(PathMode mode) {
   app::WindowBulk request;
   request.action = "category.replace";
   request.args = {{"value", source}, {"branch_to", destination()}};
-  plan(std::move(request), {Filter::Kind::branch, source});
+  plan(std::move(request), {Filter::Kind::branch, source}, [this, path = destination()] {
+    editPath(PathMode::Move, path);
+  });
 }
 
 QWidget* TagManager::createFields() {

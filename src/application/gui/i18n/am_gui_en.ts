@@ -381,20 +381,12 @@ Last error   %2</translation>
 <context>
     <name>BulkController</name>
     <message>
-        <source>Bulk edit</source>
-        <translation>Bulk edit</translation>
-    </message>
-    <message>
         <source>Assets processed</source>
         <translation>Assets processed</translation>
     </message>
     <message>
         <source>Unsuccessful and unprocessed assets</source>
         <translation>Unsuccessful and unprocessed assets</translation>
-    </message>
-    <message>
-        <source>Select these</source>
-        <translation>Select these</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -445,10 +437,6 @@ Last error   %2</translation>
         <translation>Preparing %1 assets…</translation>
     </message>
     <message>
-        <source>Review changes</source>
-        <translation>Review changes</translation>
-    </message>
-    <message>
         <source>Checking selected assets…</source>
         <translation>Checking selected assets…</translation>
     </message>
@@ -461,16 +449,8 @@ Last error   %2</translation>
         <translation>The job checks each asset again. File checksums and storage errors are checked during writing.</translation>
     </message>
     <message>
-        <source>Start changes</source>
-        <translation>Start changes</translation>
-    </message>
-    <message>
         <source>%1 more assets</source>
         <translation>%1 more assets</translation>
-    </message>
-    <message>
-        <source>%1 of %2 will change, %3 unchanged, %4 errors or skips</source>
-        <translation>%1 of %2 will change, %3 unchanged, %4 errors or skips</translation>
     </message>
     <message>
         <source>Rewrites %1 asset files. No undo.</source>
@@ -483,10 +463,6 @@ Last error   %2</translation>
     <message>
         <source>Synonyms are linked before the job starts.</source>
         <translation>Synonyms are linked before the job starts.</translation>
-    </message>
-    <message>
-        <source>Library changed since this plan. Cancel and review again for updated counts.</source>
-        <translation>Library changed since this plan. Cancel and review again for updated counts.</translation>
     </message>
     <message>
         <source>Waiting for resources…</source>
@@ -505,16 +481,8 @@ Last error   %2</translation>
         <translation>Not processed</translation>
     </message>
     <message>
-        <source>%1 · %2 remaining</source>
-        <translation>%1 · %2 remaining</translation>
-    </message>
-    <message>
         <source>Cancelled</source>
         <translation>Cancelled</translation>
-    </message>
-    <message>
-        <source>Finished</source>
-        <translation>Finished</translation>
     </message>
     <message>
         <source>Job failed</source>
@@ -523,10 +491,6 @@ Last error   %2</translation>
     <message>
         <source>Stopped</source>
         <translation>Stopped</translation>
-    </message>
-    <message>
-        <source>Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5</source>
-        <translation>Changed %1 · No change %2 · Skipped %3 · Conflict %4 · Failed %5</translation>
     </message>
     <message>
         <source>Moved %1 to Trash</source>
@@ -646,6 +610,162 @@ Last error   %2</translation>
     <message>
         <source>Don&apos;t ask again</source>
         <translation>Don&apos;t ask again</translation>
+    </message>
+    <message>
+        <source>The job stopped early. Some assets may not have been processed.</source>
+        <translation>The job stopped early. Some assets may not have been processed.</translation>
+    </message>
+    <message>
+        <source>Asset</source>
+        <translation>Asset</translation>
+    </message>
+    <message>
+        <source>Change</source>
+        <translation>Change</translation>
+    </message>
+    <message>
+        <source>%1 already absent</source>
+        <translation>%1 already absent</translation>
+    </message>
+    <message>
+        <source>%1 already empty</source>
+        <translation>%1 already empty</translation>
+    </message>
+    <message>
+        <source>1 needs no change</source>
+        <translation>1 needs no change</translation>
+    </message>
+    <message>
+        <source>%1 need no change</source>
+        <translation>%1 need no change</translation>
+    </message>
+    <message>
+        <source>No assets will change</source>
+        <translation>No assets will change</translation>
+    </message>
+    <message>
+        <source>1 already has it</source>
+        <translation>1 already has it</translation>
+    </message>
+    <message>
+        <source>%1 already have it</source>
+        <translation>%1 already have it</translation>
+    </message>
+    <message>
+        <source>%1 cannot be changed</source>
+        <translation>%1 cannot be changed</translation>
+    </message>
+    <message>
+        <source>1 asset will change</source>
+        <translation>1 asset will change</translation>
+    </message>
+    <message>
+        <source>%1 assets will change</source>
+        <translation>%1 assets will change</translation>
+    </message>
+    <message>
+        <source>Bulk Edit</source>
+        <translation>Bulk Edit</translation>
+    </message>
+    <message>
+        <source>Select These</source>
+        <translation>Select These</translation>
+    </message>
+    <message>
+        <source>Review Changes</source>
+        <translation>Review Changes</translation>
+    </message>
+    <message>
+        <source>Check Again</source>
+        <translation>Check Again</translation>
+    </message>
+    <message>
+        <source>Change Assets</source>
+        <translation>Change Assets</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>Clear on 1 Asset</source>
+        <translation>Clear on 1 Asset</translation>
+    </message>
+    <message>
+        <source>Clear on %1 Assets</source>
+        <translation>Clear on %1 Assets</translation>
+    </message>
+    <message>
+        <source>Remove from 1 Asset</source>
+        <translation>Remove from 1 Asset</translation>
+    </message>
+    <message>
+        <source>Remove from %1 Assets</source>
+        <translation>Remove from %1 Assets</translation>
+    </message>
+    <message>
+        <source>Change 1 Asset</source>
+        <translation>Change 1 Asset</translation>
+    </message>
+    <message>
+        <source>Change %1 Assets</source>
+        <translation>Change %1 Assets</translation>
+    </message>
+    <message>
+        <source>There are no changes to write.</source>
+        <translation>There are no changes to write.</translation>
+    </message>
+    <message>
+        <source>Library changed since this plan.</source>
+        <translation>Library changed since this plan.</translation>
+    </message>
+    <message>
+        <source>%1 remaining</source>
+        <translation>%1 remaining</translation>
+    </message>
+    <message>
+        <source>1 asset moved to Trash</source>
+        <translation>1 asset moved to Trash</translation>
+    </message>
+    <message>
+        <source>%1 assets moved to Trash</source>
+        <translation>%1 assets moved to Trash</translation>
+    </message>
+    <message>
+        <source>1 asset restored</source>
+        <translation>1 asset restored</translation>
+    </message>
+    <message>
+        <source>%1 assets restored</source>
+        <translation>%1 assets restored</translation>
+    </message>
+    <message>
+        <source>1 asset deleted</source>
+        <translation>1 asset deleted</translation>
+    </message>
+    <message>
+        <source>%1 assets deleted</source>
+        <translation>%1 assets deleted</translation>
+    </message>
+    <message>
+        <source>1 asset changed</source>
+        <translation>1 asset changed</translation>
+    </message>
+    <message>
+        <source>%1 assets changed</source>
+        <translation>%1 assets changed</translation>
+    </message>
+    <message>
+        <source>%1 partially changed</source>
+        <translation>%1 partially changed</translation>
+    </message>
+    <message>
+        <source>%1 not changed</source>
+        <translation>%1 not changed</translation>
+    </message>
+    <message>
+        <source>%1 needed no changes</source>
+        <translation>%1 needed no changes</translation>
     </message>
 </context>
 <context>
@@ -1361,10 +1481,6 @@ Last error   %2</translation>
         <translation> · Confidence %1</translation>
     </message>
     <message>
-        <source>Edit details…</source>
-        <translation>Edit details…</translation>
-    </message>
-    <message>
         <source>%1 bytes</source>
         <translation>%1 bytes</translation>
     </message>
@@ -1385,20 +1501,12 @@ Last error   %2</translation>
         <translation>Confirm</translation>
     </message>
     <message>
-        <source>Record rejection</source>
-        <translation>Record rejection</translation>
-    </message>
-    <message>
         <source>Dismiss</source>
         <translation>Dismiss</translation>
     </message>
     <message>
         <source>%1 unwritten changes</source>
         <translation>%1 unwritten changes</translation>
-    </message>
-    <message>
-        <source>Write changes</source>
-        <translation>Write changes</translation>
     </message>
     <message>
         <source>%1 assets selected</source>
@@ -1465,14 +1573,6 @@ Last error   %2</translation>
         <translation>Preview Settings…</translation>
     </message>
     <message>
-        <source>Previous</source>
-        <translation>Previous</translation>
-    </message>
-    <message>
-        <source>Next</source>
-        <translation>Next</translation>
-    </message>
-    <message>
         <source>Retry</source>
         <translation>Retry</translation>
     </message>
@@ -1537,14 +1637,6 @@ Last error   %2</translation>
         <translation>No suggestions</translation>
     </message>
     <message>
-        <source>Edit details</source>
-        <translation>Edit details</translation>
-    </message>
-    <message>
-        <source>Edit %1 Assets…</source>
-        <translation>Edit %1 Assets…</translation>
-    </message>
-    <message>
         <source>&amp;Field</source>
         <translation>&amp;Field</translation>
     </message>
@@ -1579,54 +1671,6 @@ Last error   %2</translation>
     <message>
         <source>&amp;Action</source>
         <translation>&amp;Action</translation>
-    </message>
-    <message>
-        <source>&amp;Value</source>
-        <translation>&amp;Value</translation>
-    </message>
-    <message>
-        <source>Value or &amp;JSON</source>
-        <translation>Value or &amp;JSON</translation>
-    </message>
-    <message>
-        <source>&amp;With</source>
-        <translation>&amp;With</translation>
-    </message>
-    <message>
-        <source>&amp;Unit</source>
-        <translation>&amp;Unit</translation>
-    </message>
-    <message>
-        <source>&amp;Replace</source>
-        <translation>&amp;Replace</translation>
-    </message>
-    <message>
-        <source>Enter one tag. Matching ignores case and extra spaces.</source>
-        <translation>Enter one tag. Matching ignores case and extra spaces.</translation>
-    </message>
-    <message>
-        <source>Enter one link as JSON with url and rel.</source>
-        <translation>Enter one link as JSON with url and rel.</translation>
-    </message>
-    <message>
-        <source>Enter one author as JSON with name.</source>
-        <translation>Enter one author as JSON with name.</translation>
-    </message>
-    <message>
-        <source>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</source>
-        <translation>Enter one path as a JSON array, for example [&quot;Furniture&quot;, &quot;Seats&quot;].</translation>
-    </message>
-    <message>
-        <source>Enter a JSON array of category paths.</source>
-        <translation>Enter a JSON array of category paths.</translation>
-    </message>
-    <message>
-        <source>Enter a JSON array of tags.</source>
-        <translation>Enter a JSON array of tags.</translation>
-    </message>
-    <message>
-        <source>Enter a JSON value. Quote strings, integers and decimals.</source>
-        <translation>Enter a JSON value. Quote strings, integers and decimals.</translation>
     </message>
     <message>
         <source>Confirm all</source>
@@ -1717,24 +1761,12 @@ Last error   %2</translation>
         <translation>Remove link</translation>
     </message>
     <message>
-        <source>+ Add author</source>
-        <translation>+ Add author</translation>
-    </message>
-    <message>
-        <source>+ Add link</source>
-        <translation>+ Add link</translation>
-    </message>
-    <message>
         <source>Enter a valid relation key.</source>
         <translation>Enter a valid relation key.</translation>
     </message>
     <message>
         <source>Start the address with https://</source>
         <translation>Start the address with https://</translation>
-    </message>
-    <message>
-        <source>Enter a value or remove this field.</source>
-        <translation>Enter a value or remove this field.</translation>
     </message>
     <message>
         <source>Enter a UTC timestamp such as 2026-01-01T12:30:00Z.</source>
@@ -1841,10 +1873,6 @@ Last error   %2</translation>
         <translation>0 of %1 will change</translation>
     </message>
     <message>
-        <source>Review changes…</source>
-        <translation>Review changes…</translation>
-    </message>
-    <message>
         <source>Add to missing</source>
         <translation>Add to missing</translation>
     </message>
@@ -1897,28 +1925,12 @@ Last error   %2</translation>
         <translation> · Mixed (%1 values)</translation>
     </message>
     <message>
-        <source>Replace item</source>
-        <translation>Replace item</translation>
-    </message>
-    <message>
-        <source>Replace list</source>
-        <translation>Replace list</translation>
-    </message>
-    <message>
         <source>Set</source>
         <translation>Set</translation>
     </message>
     <message>
         <source>Clear</source>
         <translation>Clear</translation>
-    </message>
-    <message>
-        <source>Enter valid JSON with unique keys.</source>
-        <translation>Enter valid JSON with unique keys.</translation>
-    </message>
-    <message>
-        <source>Enter a replacement path as a JSON array.</source>
-        <translation>Enter a replacement path as a JSON array.</translation>
     </message>
     <message>
         <source>Properties</source>
@@ -2039,10 +2051,6 @@ Last error   %2</translation>
     <message>
         <source>File</source>
         <translation>File</translation>
-    </message>
-    <message>
-        <source>%1 · %2 · Confidence %3</source>
-        <translation>%1 · %2 · Confidence %3</translation>
     </message>
     <message>
         <source>Library: %1</source>
@@ -2168,39 +2176,6 @@ Last error   %2</translation>
         <source>Marked for attention</source>
         <translation>Marked for attention</translation>
     </message>
-    <message numerus="yes">
-        <source>Edit %Ln Assets</source>
-        <translation>
-            <numerusform>Edit %Ln Asset</numerusform>
-            <numerusform>Edit %Ln Assets</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Replace “%1” on %Ln selected assets?</source>
-        <translation>
-            <numerusform>Replace “%1” on %Ln selected asset?</numerusform>
-            <numerusform>Replace “%1” on %Ln selected assets?</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Clear “%1” on %Ln selected assets?</source>
-        <translation>
-            <numerusform>Clear “%1” on %Ln selected asset?</numerusform>
-            <numerusform>Clear “%1” on %Ln selected assets?</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>You can review the changes before writing them.</source>
-        <translation>You can review the changes before writing them.</translation>
-    </message>
-    <message>
-        <source>Replace…</source>
-        <translation>Replace…</translation>
-    </message>
-    <message>
-        <source>Clear…</source>
-        <translation>Clear…</translation>
-    </message>
     <message>
         <source>%1 — AM</source>
         <translation>%1 — AM</translation>
@@ -2256,6 +2231,194 @@ Last error   %2</translation>
     <message>
         <source>← Back to Catalog</source>
         <translation>← Back to Catalog</translation>
+    </message>
+    <message>
+        <source>New subcategory</source>
+        <translation>New subcategory</translation>
+    </message>
+    <message>
+        <source>Choose %1</source>
+        <translation>Choose %1</translation>
+    </message>
+    <message>
+        <source>More Options</source>
+        <translation>More Options</translation>
+    </message>
+    <message>
+        <source>Add Level</source>
+        <translation>Add Level</translation>
+    </message>
+    <message>
+        <source>Choose Category</source>
+        <translation>Choose Category</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Choose</translation>
+    </message>
+    <message>
+        <source>Replace One</source>
+        <translation>Replace One</translation>
+    </message>
+    <message>
+        <source>Replace All</source>
+        <translation>Replace All</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>Category</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>Tag</translation>
+    </message>
+    <message>
+        <source>With</source>
+        <translation>With</translation>
+    </message>
+    <message>
+        <source>New list</source>
+        <translation>New list</translation>
+    </message>
+    <message>
+        <source>Add Category</source>
+        <translation>Add Category</translation>
+    </message>
+    <message>
+        <source>Add Tag</source>
+        <translation>Add Tag</translation>
+    </message>
+    <message>
+        <source>An empty list removes all values.</source>
+        <translation>An empty list removes all values.</translation>
+    </message>
+    <message>
+        <source>Choose a category or add a level.</source>
+        <translation>Choose a category or add a level.</translation>
+    </message>
+    <message>
+        <source>Enter a tag.</source>
+        <translation>Enter a tag.</translation>
+    </message>
+    <message>
+        <source>Already in the list.</source>
+        <translation>Already in the list.</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>Author ID</source>
+        <translation>Author ID</translation>
+    </message>
+    <message>
+        <source>Enter a name.</source>
+        <translation>Enter a name.</translation>
+    </message>
+    <message>
+        <source>Enter a UUIDv4.</source>
+        <translation>Enter a UUIDv4.</translation>
+    </message>
+    <message>
+        <source>Enter at least one license detail.</source>
+        <translation>Enter at least one license detail.</translation>
+    </message>
+    <message>
+        <source>Files belong to one asset. Use Edit Details.</source>
+        <translation>Files belong to one asset. Use Edit Details.</translation>
+    </message>
+    <message>
+        <source>Choose a value.</source>
+        <translation>Choose a value.</translation>
+    </message>
+    <message>
+        <source>Add Source</source>
+        <translation>Add Source</translation>
+    </message>
+    <message>
+        <source>Remove Source</source>
+        <translation>Remove Source</translation>
+    </message>
+    <message>
+        <source>Confirm Source</source>
+        <translation>Confirm Source</translation>
+    </message>
+    <message>
+        <source>Confirm All</source>
+        <translation>Confirm All</translation>
+    </message>
+    <message>
+        <source>Dismiss All</source>
+        <translation>Dismiss All</translation>
+    </message>
+    <message>
+        <source>Record All Rejections</source>
+        <translation>Record All Rejections</translation>
+    </message>
+    <message>
+        <source>Edit %1 Assets</source>
+        <translation>Edit %1 Assets</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>More</translation>
+    </message>
+    <message>
+        <source>Edit Details</source>
+        <translation>Edit Details</translation>
+    </message>
+    <message>
+        <source>Write Changes</source>
+        <translation>Write Changes</translation>
+    </message>
+    <message>
+        <source>Discard Changes</source>
+        <translation>Discard Changes</translation>
+    </message>
+    <message>
+        <source>Discard %1 unwritten changes to “%2”?</source>
+        <translation>Discard %1 unwritten changes to “%2”?</translation>
+    </message>
+    <message>
+        <source>This cannot be undone.</source>
+        <translation>This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>1 unwritten change</source>
+        <translation>1 unwritten change</translation>
+    </message>
+    <message>
+        <source>Suggestions  %1</source>
+        <translation>Suggestions  %1</translation>
+    </message>
+    <message>
+        <source>%1 (deprecated)</source>
+        <translation>%1 (deprecated)</translation>
+    </message>
+    <message>
+        <source>Add Author</source>
+        <translation>Add Author</translation>
+    </message>
+    <message>
+        <source>Add Link</source>
+        <translation>Add Link</translation>
+    </message>
+    <message>
+        <source>Review Changes…</source>
+        <translation>Review Changes…</translation>
+    </message>
+    <message>
+        <source>%1 %</source>
+        <translation>%1 %</translation>
+    </message>
+    <message>
+        <source>Record Rejection</source>
+        <translation>Record Rejection</translation>
+    </message>
+    <message>
+        <source>Edit Details…</source>
+        <translation>Edit Details…</translation>
     </message>
 </context>
 <context>

@@ -10,6 +10,7 @@ namespace am::application { struct WindowBulk; }
 class Catalog;
 class MainWindow;
 class QComboBox;
+class QLineEdit;
 class QToolButton;
 class QPushButton;
 class QLabel;
@@ -38,6 +39,16 @@ class EditorInputs final : public QWidget {
   void focus();
 };
 struct MixedEdits;
+struct ScalarInput {
+  QWidget* control;
+  QLineEdit* unit;
+  std::function<nlohmann::json()> read;
+};
+
+bool validRelation(const QString&);
+ScalarInput bulkScalar(QVBoxLayout*, QString title, const nlohmann::json& definition);
+QString validateInput(const nlohmann::json&, const std::string&, const nlohmann::json&, QLineEdit*);
+
 
 QString suggestionBasis(const QString& raw);
 
@@ -58,7 +69,7 @@ class Inspector final : public QObject {
   void filesChanged(const QString& library, const QString& asset, const QString& changed);
   bool canSetCover() const { return canCover(file); }
   void setCurrentCover() { setCover(file); }
-  bool editBulk(app::WindowBulk&);
+  std::function<bool(app::WindowBulk&)> bulkForm(size_t count);
   void reset();
   void open(bool separate);
   void capture(app::Workspace&) const;

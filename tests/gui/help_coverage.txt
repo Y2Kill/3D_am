@@ -15,7 +15,7 @@ catalog|Mark for Attention|asset.mark asset.clear_mark
 details|Write or discard|edit.write edit.discard unsaved writing unwritten
 details|Edit details|editor asset.edit_details claim
 details|Details|details context-heading context-field view.details
-bulk-edit|Review changes|bulk bulkPlan bulkProgress bulkWarning asset.bulk
+bulk-edit|Review changes|bulk bulkPlan bulkProgress asset.bulk
 libraries|Libraries|settingsLibraries library.connect library.rename library.properties properties renameLibrary context-library disconnect asset.switch_edit asset.export
 import|Import|library.new file.import new import scanning context-sourceTree Overview Contents Suggestions Matches Issues discard
 jobs|Job Center|jobs center technical clearHistory noFinished noMatches folderMissing context-jobTable context-jobs library.jobs library.verify view.jobs view.pending

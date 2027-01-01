@@ -43,6 +43,6 @@ Choose **List** for one choice or **List with several choices** for more than on
 
 ## Review file changes
 
-Actions that rewrite ZIPs open the [bulk plan](bulk-edit.md#review-changes). Check the rewrite count, errors and skipped Assets before choosing **Start changes**. There is no undo. Drafts on affected Assets are handled first. Cancelling the plan leaves any drafts already written in place.
+Actions that rewrite ZIPs open the [bulk plan](bulk-edit.md#review-changes). Check the rewrite count, errors and skipped Assets before choosing **Change**, **Remove from** or **Clear on**. There is no undo. Drafts on affected Assets are handled first. Cancelling the plan leaves any drafts already written in place.
 
 Assets in [Trash](trash.md) keep their old values. Keeping a synonym during replacement lets the new name find them after restoration. Multiple source tags run as successive jobs. After an interruption, review any remaining replacements again.

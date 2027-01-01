@@ -2,10 +2,10 @@ backup	backup_dialog.cpp setWindowTitle(tr("Back Up Library"));
 native	backup_dialog.cpp auto selected = QFileDialog::getExistingDirectory(this, tr("Choose backup destination"), folder->text());
 backup	backup_dialog.hpp class BackupDialog final : public QDialog {
 bulkProgress	bulk_controller.cpp dialog = new QDialog(w);
-bulkProgress	bulk_controller.cpp dialog->setWindowTitle(tr("Bulk edit"));
+bulkProgress	bulk_controller.cpp dialog->setWindowTitle(tr("Bulk Edit"));
 bulkProgress	bulk_controller.cpp dialog->setWindowTitle(current.action == "trash" ? tr("Move to Trash") :
 bulkPlan	bulk_controller.cpp auto* review = new QDialog(window);
-bulkPlan	bulk_controller.cpp review->setWindowTitle(tr("Review changes"));
+bulkPlan	bulk_controller.cpp review->setWindowTitle(tr("Review Changes"));
 context-cards	catalog.cpp v->setContextMenuPolicy(Qt::CustomContextMenu);
 context-columns	catalog.cpp h->setContextMenuPolicy(Qt::CustomContextMenu);
 context-table	catalog.cpp empty->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -31,10 +31,8 @@ diagnostics	diagnostics.cpp dialog->setWindowTitle(tr("Export Diagnostics"));
 native	diagnostics.cpp const auto file = QFileDialog::getSaveFileName(dialog, tr("Export Diagnostics"), path->text(),
 writing	draft_queue.cpp QProgressDialog dialog(tr("Writing changes…"), {}, 0, 0, window);
 writing	draft_queue.cpp dialog.setWindowTitle(tr("Unsaved changes"));
-bulk	edit_dialog.cpp QDialog dialog(window);
-bulk	edit_dialog.cpp dialog.setWindowTitle(tr("Edit %1 Assets…").arg(bulk.ids.size()));
 editor	editor_window.cpp explicit EditorWindow(Inspector* inspector) : QWidget(inspector->window, Qt::Window), source(inspector) {
-editor	editor_window.cpp setWindowTitle(Inspector::tr("Edit details"));
+editor	editor_window.cpp setWindowTitle(Inspector::tr("Edit Details"));
 help	help.cpp HelpWindow::HelpWindow(QWidget* parent, const QString& language) : QWidget(parent, Qt::Window) {
 help	help.cpp setWindowTitle(tr("Help"));
 help	help.cpp help->setParent(dialog, Qt::Window);
@@ -119,8 +117,8 @@ applicationPicker	applications.cpp setWindowTitle(choose ? tr("Choose Applicatio
 applicationTypes	applications.hpp class Types final : public QDialog {
 applicationTypes	applications.cpp setWindowTitle(tr("File Types"));
 settingsGeneral	settings.cpp pages->addWidget(page);
-replaceTag	tag_manager.cpp class Form final : public QDialog {
-addField	tag_manager.cpp setWindowTitle(title);
+replaceTag	edit_form.hpp class Form final : public QDialog {
+addField	edit_form.hpp setWindowTitle(title);
 Tags	tag_manager.cpp setWindowTitle(tr("Manage Tags & Categories"));
 Tags	tag_manager.cpp tabs->addTab(tr("Tags"));
 Categories	tag_manager.cpp tabs->addTab(tr("Categories"));
@@ -163,7 +161,6 @@ trashConfirm	bulk_controller.cpp rules::Question box(window, "trashConfirm", tit
 unwritten	bulk_controller.cpp if (!rules::ask(window, "bulkEdit", tr("Unwritten Changes"),
 claim	draft_queue.cpp rules::Question box(window, "draftDecision", tr("Supporting Claim"),
 unsaved	draft_queue.cpp rules::Question box(window, "draftDecision", tr("Unsaved Changes"),
-bulkWarning	edit_dialog.cpp rules::Question decision(&dialog, "bulkEdit", tr("Edit %Ln Assets", nullptr, count),
 fileConfirmation	file_actions.cpp auto* dialog = new rules::Question(parent, "fileConfirmation", caption, question, notes,
 discard	import_dialog.cpp rules::Question question(replace ? static_cast<QWidget*>(this) : static_cast<QWidget*>(window),
 jobWarning	job_center.cpp rules::Question box(this, "jobWarning", caption, prompt, warnings, action, cancel);
@@ -186,3 +183,6 @@ groupMenu	query_builder.cpp auto* menu = new QMenu(groups);
 sizeMenu	search.cpp auto* sizeMenu = new QMenu(sizes);
 openLibraryError	window.cpp auto* box = new rules::Question(this, "openLibraryError", tr("Cannot Open Library"), result.error, notes,
 openError	window.cpp QMessageBox info(QMessageBox::Warning, box->windowTitle(), reason, QMessageBox::Ok, box);
+bulk	edit_dialog.cpp form.setWindowTitle(Inspector::tr("Edit %1 Assets").arg(count));
+editor	editor_window.cpp if (n > 1 && !rules::ask(this, "editorDiscardQuestion", Inspector::tr("Discard Changes"),
+editor	inspector.cpp auto* menu = new QMenu(more);

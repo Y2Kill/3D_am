@@ -1,3 +1,4 @@
+#include <QTableWidget>
 #include "window.hpp"
 
 namespace { constexpr int waitMs = 90000; }
@@ -204,16 +205,9 @@ void editSelection(MainWindow& w, QString field, QString op, QString value, QStr
     operation->setCurrentIndex(operation->findData(op));
     QCOMPARE(operation->currentData().toString(), op);
     if (field == "sources") dialog->findChild<QLineEdit*>("sourceUrl")->setText(value);
-    else dialog->findChild<QLineEdit*>("editValue")->setText(value);
+    else if (op != "clear") dialog->findChild<QLineEdit*>("editValue")->setText(value);
     if (op == "add" && value == "Workshop") QVERIFY(dialog->grab().save(bulkShots() + "/bulk.png"));
-    if (op == "clear") QTimer::singleShot(0, &w, [] {
-      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
-      QVERIFY(box);
-      QCOMPARE(box->defaultButton(), box->cancelButton);
-      QVERIFY(box->text().contains("selected assets"));
-      box->primary->click();
-    });
-    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    dialog->findChild<QPushButton*>("formSubmit")->click();
     guard.dismiss();
     if (!answer.isEmpty()) QTimer::singleShot(0, &w, [answer] {
       auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
@@ -1136,7 +1130,7 @@ private slots:
     };
     for (const char* place : {"moveToTrash", "closeJobs", "clearHistory", "jobCancel", "jobWarning", "discardAsset",
                               "stopRestore", "deleteWorkspace", "deleteSearch", "disconnect", "removeTag",
-                              "merge", "removeField"}) {
+                              "merge", "removeField", "editorDiscardQuestion"}) {
       rules::Question prompt(&window, place, "Question", "Continue?", {}, "Continue");
       prompt.open();
       check(place, prompt.cancelButton);
@@ -1330,7 +1324,7 @@ private slots:
     QVERIFY(manager);
     check("tagManager", manager->findChild<QLineEdit*>("managerSearch"));
     for (const char* id : {"replaceTag", "unifySpelling", "unlink", "category", "editCategory", "chooseInside",
-                           "move", "addField", "addOption", "deprecate"}) {
+                           "move", "addField", "addOption", "deprecate", "bulkCategoryPicker", "suggestionMenu"}) {
       QDialog dialog(manager);
       dialog.setObjectName(id);
       QLineEdit input(&dialog);
@@ -2560,6 +2554,14 @@ private slots:
   void keyboardJourney() {
     extern void exerciseKeys();
     exerciseKeys();
+  }
+  void editAssetScreens() {
+    extern void exerciseAssetEdits(bool);
+    exerciseAssetEdits(false);
+  }
+  void editAssetPlans() {
+    extern void exerciseAssetEdits(bool);
+    exerciseAssetEdits(true);
   }
   void managerScreens() {
     loadHanFont();
@@ -5106,35 +5108,25 @@ private slots:
     QVERIFY(reader);
     auto original = reader->details(first.toStdString());
     QVERIFY(original);
-    const auto replace = [&w](bool bulk) {
-      QTimer::singleShot(0, &w, [&w, bulk] {
+    const auto replace = [&w] {
+      QTimer::singleShot(0, &w, [] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         QVERIFY(dialog);
         auto guard = qScopeGuard([dialog] { dialog->reject(); });
-        auto* form = qobject_cast<QFormLayout*>(dialog->layout());
-        QVERIFY(form);
         auto* field = dialog->findChild<QComboBox*>("editField");
         field->setCurrentIndex(field->findData("tags"));
         auto* ops = dialog->findChild<QComboBox*>("editAction");
         auto* from = dialog->findChild<QLineEdit*>("editValue");
         auto* to = dialog->findChild<QLineEdit*>("replacement");
-        QCOMPARE(qobject_cast<QLabel*>(form->labelForField(from))->text(), "&Value");
         ops->setCurrentIndex(ops->findData("replace_item"));
-        form->activate();
-        QCOMPARE(qobject_cast<QLabel*>(form->labelForField(from))->text(), "&Replace");
-        QCOMPARE(qobject_cast<QLabel*>(form->labelForField(to))->text(), "&With");
+        dialog->layout()->activate();
         QVERIFY(from->isVisible() && to->isVisible() && from->y() < to->y());
         from->setText("Wood");
         from->setFocus();
         QTest::keyClick(from, Qt::Key_Tab);
         QCOMPARE(dialog->focusWidget(), to);
         to->setText("Timber");
-        if (bulk) QTimer::singleShot(0, &w, [] {
-          auto* message = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
-          QVERIFY(message);
-          message->primary->click();
-        });
-        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        dialog->findChild<QPushButton*>("formSubmit")->click();
         QCOMPARE(dialog->result(), QDialog::Accepted);
         guard.dismiss();
       });
@@ -5179,7 +5171,7 @@ private slots:
         } else if (key == "sources") {
           QCOMPARE(values(ops), QStringList({"add", "remove", "confirm"}));
           QVERIFY(dialog->findChild<QWidget*>("bulkSource")->isVisible());
-          QVERIFY(!dialog->findChild<QPlainTextEdit*>("editText")->isVisible());
+          QVERIFY(!dialog->findChild<QPlainTextEdit*>("editText"));
         } else if (key == "links" || key == "authors") {
           QCOMPARE(values(ops), QStringList({"add", "remove"}));
         } else if (key == "suggestion") {
@@ -5192,8 +5184,8 @@ private slots:
     action(w, "asset.bulk")->trigger();
     app::WindowBulk request;
     request.ids = {first.toStdString(), c->model->row(1).id.toStdString()};
-    replace(true);
-    QVERIFY(c->inspector->editBulk(request));
+    replace();
+    QVERIFY(c->inspector->bulkForm(request.ids.size())(request));
     QCOMPARE(request.action, "tag.replace");
     QVERIFY(request.args.at("value") == "Wood" && request.args.at("to") == "Timber");
     QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
@@ -5237,14 +5229,20 @@ private slots:
     QCOMPARE(names.display("1"), "橋 · Міст · Source 1");
     QCOMPARE(names.display("2"), "橋 · Міст · Source 2");
     QCOMPARE(names.display("3"), "Unknown asset · 3");
-    QListWidget list;
+    QTableWidget list;
     QLabel totals;
     QCOMPARE(renderBulkPlan(&list, &totals, names, rows), 203);
-    QCOMPARE(list.count(), 202);
-    QVERIFY(list.item(0)->text().contains("Category: Figures → Characters"));
-    QVERIFY(!list.item(3)->text().contains("tail") && list.item(3)->toolTip().contains("tail"));
-    QVERIFY(list.item(200)->text().startsWith("Unknown asset · 204"));
-    QCOMPARE(list.item(201)->text(), "3 more assets");
+    QCOMPARE(list.rowCount(), 202);
+    QVERIFY(list.item(0, 0)->text().startsWith("Unknown asset · 204"));
+    QVERIFY(list.item(1, 1)->text().contains("Category: Figures → Characters"));
+    QVERIFY(list.item(4, 1)->toolTip().contains("tail"));
+    QCOMPARE(list.item(201, 0)->text(), "3 more assets");
+    const Json same = Json::array({{{"asset_id", "1"}, {"outcome", "no_op"}}});
+    for (auto [verb, note] : {std::pair{"add", "1 already has it"}, {"remove", "1 already absent"},
+                              {"clear", "1 already empty"}, {"other", "1 needs no change"}}) {
+      QCOMPARE(renderBulkPlan(&list, &totals, names, same, verb), 0);
+      QCOMPARE(totals.text(), QString("No assets will change\n") + note);
+    }
   }
 
   void bulkSelection() {
@@ -5282,10 +5280,10 @@ private slots:
     QVERIFY(action(w, "asset.copy_id")->isEnabled());
     editSelection(w, "tags", "add", "Workshop", {}, [&](QWidget* start) {
       auto* plan = start->window();
-      auto* list = plan->findChild<QListWidget*>();
-      QCOMPARE(list->count(), 2);
-      QVERIFY(list->item(0)->text().contains("Tags: + Workshop"));
-      QVERIFY(list->item(0)->toolTip().contains(first) || list->item(1)->toolTip().contains(first));
+      auto* list = plan->findChild<QTableWidget*>();
+      QCOMPARE(list->rowCount(), 2);
+      QVERIFY(list->item(0, 1)->text().contains("Tags: + Workshop"));
+      QVERIFY(list->item(0, 1)->toolTip().contains(first) || list->item(1, 1)->toolTip().contains(first));
       for (const QString theme : {QString("light"), QString("dark")}) {
         action(w, qPrintable("theme." + theme))->trigger();
         QTRY_COMPARE(plan->palette().window().color().lightness() < 128, theme == "dark");
@@ -5366,6 +5364,7 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(finished == expected, waitMs);
     QVERIFY(states == expected);
     delete updates;
+    status = w.findChild<QLabel*>("bulkSummary");
     QVERIFY2(status->text().contains("Cancelled"), qPrintable(status->text()));
     QVERIFY2(status->text().contains("1 remaining"), qPrintable(status->text()));
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), waitMs);
@@ -5383,7 +5382,7 @@ private slots:
     c->selectEverything();
     editSelection(w, "license", "clear", {});
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), waitMs);
-    QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
+    QVERIFY(w.findChild<QLabel*>("bulkStatus")->text().contains("4 assets changed"));
 
     // Two partial tags plus one new tag affect four distinct owners.
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && !c->traversing(), waitMs);
@@ -5414,14 +5413,14 @@ private slots:
     auto* plan = w.findChild<QDialog*>("bulkPlan");
     QVERIFY(plan);
     QTRY_VERIFY_WITH_TIMEOUT(plan->findChild<QPushButton*>("startBulk")->isEnabled(), waitMs);
-    QVERIFY(plan->findChild<QLabel*>("planTotals")->text().contains("4 of 4 will change"));
+    QVERIFY(plan->findChild<QLabel*>("planTotals")->text().contains("4 assets will change"));
     auto* startChanges = plan->findChild<QPushButton*>("startBulk");
     QVERIFY(startChanges->width() <= startChanges->sizeHint().width());
     for (auto* control : plan->findChildren<QPushButton*>())
       if (control->text() == "Cancel") QVERIFY(control->x() > startChanges->x());
-    QCOMPARE(plan->findChild<QListWidget*>()->count(), 4);
+    QCOMPARE(plan->findChild<QTableWidget*>()->rowCount(), 4);
     for (int i = 0; i < 4; ++i) {
-      auto fields = plan->findChild<QListWidget*>()->item(i)->text();
+      auto fields = plan->findChild<QTableWidget*>()->item(i, 1)->text();
       QVERIFY2(fields.contains("Tags:") && fields.contains("License:") && fields.contains("Office"), qPrintable(fields));
     }
     plan->reject();
@@ -5434,9 +5433,8 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), waitMs);
     start->click();
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 60000);
-    // The summary keeps its previous text when the job reports an error.
-    QVERIFY2(status->text().contains("Finished"), qPrintable(status->text()));
-    QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
+    QVERIFY2(status->isHidden(), qPrintable(status->text()));
+    QVERIFY(w.findChild<QLabel*>("bulkStatus")->text().contains("4 assets changed"));
     auto after = session->details(first.toStdString());
     QVERIFY(after);
     const auto& metadata = after->at("asset").at("metadata");
@@ -5475,7 +5473,7 @@ private slots:
     editSelection(w, "tags", "add", "Set", "Write and Continue");
     QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), waitMs);
     auto summary = w.findChild<QLabel*>("bulkSummary")->text();
-    QVERIFY2(summary.contains("Changed 1") && summary.contains("Skipped 1"), qPrintable(summary));
+    QVERIFY2(w.findChild<QLabel*>("bulkStatus")->text().contains("1 asset changed") && summary.contains("1 not changed"), qPrintable(summary));
     auto* list = w.findChild<QListWidget*>("bulkFailures");
     QCOMPARE(list->count(), 1);
     QVERIFY(list->item(0)->text().contains("unwritten changes"));
@@ -6676,7 +6674,7 @@ private slots:
     auto waitPlan = [&] {
       QPushButton* start = nullptr;
       QTRY_VERIFY_WITH_TIMEOUT((start = w.findChild<QPushButton*>("startBulk")) && start->isEnabled(), waitMs);
-      QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("1 of 1"));
+      QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("1 asset will change"));
       start->click();
       QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy() && !w.findChild<QPushButton*>("startBulk"), waitMs);
       QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("renameField")->isEnabled(), waitMs);
@@ -6991,7 +6989,7 @@ private slots:
       QTest::keyClick(m->findChild<QPushButton*>("replaceTags"), Qt::Key_Space);
       QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("startBulk") &&
                                w.findChild<QPushButton*>("startBulk")->isEnabled(), waitMs);
-      QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("4 of 4"));
+      QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("4 assets will change"));
     };
     preview();
     w.findChild<QDialog*>("bulkPlan")->reject();
@@ -7009,7 +7007,7 @@ private slots:
     QCOMPARE(result->tags.at("brown").owners.active, 0);
     QCOMPARE(result->tags.at("oak").owners.active, 0);
     QCOMPARE(result->tags.at("wood").owners.active, 4);
-    QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Changed 4"));
+    QVERIFY(w.findChild<QLabel*>("bulkStatus")->text().contains("4 assets changed"));
     QVERIFY(w.close());
   }
 
@@ -7097,10 +7095,10 @@ private slots:
     QTest::keyClick(title, Qt::Key_Return);
     QTRY_COMPARE(dock->findChild<QLabel*>("value-title")->text(), "From the window");
     QTRY_COMPARE(drafts->changeCount(b), size_t(2));
-    editor->findChild<QPushButton*>("previousAsset")->click();
+    QTest::keyClick(editor->findChild<QToolButton*>("editorPrevious"), Qt::Key_Space);
     QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == a && editor->findChild<QLineEdit*>("inlineTitle"), waitMs);
     QCOMPARE(drafts->changeCount(b), size_t(2));
-    editor->findChild<QPushButton*>("nextAsset")->click();
+    QTest::keyClick(editor->findChild<QToolButton*>("editorNext"), Qt::Key_Space);
     QTRY_VERIFY_WITH_TIMEOUT(c->selectedAsset() == b && editor->findChild<QLineEdit*>("inlineTitle"), waitMs);
     QCOMPARE(editor->findChild<QLineEdit*>("inlineTitle")->text(), "From the window");
     editor->findChild<QLineEdit*>("inlineLicense")->setText("Kept on close");
@@ -7132,7 +7130,7 @@ private slots:
     QCOMPARE(editor->size(), QSize(710, 550));
     auto* queue = again.findChild<DraftQueue*>();
     QTRY_VERIFY(queue->editable());
-    auto* next = editor->findChild<QPushButton*>("nextAsset");
+    auto* next = editor->findChild<QToolButton*>("editorNext");
     const auto origin = c->selectedAsset();
     auto* url = editor->findChild<QLineEdit*>("link-0");
     QVERIFY(url && next);
@@ -7651,9 +7649,9 @@ private slots:
     auto* plan = w.findChild<QDialog*>("bulkPlan");
     QVERIFY(plan);
     QTRY_VERIFY_WITH_TIMEOUT(plan->findChild<QPushButton*>("startBulk")->isEnabled(), 60000);
-    auto* list = plan->findChild<QListWidget*>();
-    QCOMPARE(list->count(), 2);
-    QVERIFY(list->item(0)->text().contains("Confirm source · Telegram channel · PrintLab"));
+    auto* list = plan->findChild<QTableWidget*>();
+    QCOMPARE(list->rowCount(), 2);
+    QVERIFY(list->item(0, 1)->text().contains("Confirm source · Telegram channel · PrintLab"));
     for (QString theme : {"light","dark"}) {
       action(w, qPrintable("theme." + theme))->trigger();
       QTRY_COMPARE(plan->palette().window().color().lightness() < 128, theme == "dark");
@@ -7667,17 +7665,17 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
     editSelection(w, "sources", "remove", "t.me/PrintLab", {}, [&](QWidget* start) {
       const auto totals = start->window()->findChild<QLabel*>("planTotals")->text();
-      QVERIFY2(totals.contains("1 of 4 will change, 2 unchanged, 1 errors"), qPrintable(totals));
+      QVERIFY2(totals.contains("1 asset will change") && totals.contains("2 already absent") && totals.contains("1 cannot be changed"), qPrintable(totals));
     });
     QTRY_VERIFY_WITH_TIMEOUT(!w.bulk->busy(), 60000);
-    QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("Failed 1"));
+    QVERIFY(w.findChild<QLabel*>("bulkSummary")->text().contains("1 not changed"));
     w.findChild<QDialog*>("bulkProgress")->close();
     QTRY_VERIFY_WITH_TIMEOUT(!c->model->busy() && c->model->rowCount() == 4, waitMs);
     c->selectEverything();
     QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
     editSelection(w, "sources", "add", "t.me/Shared", {}, [&](QWidget* start) {
       const auto totals = start->window()->findChild<QLabel*>("planTotals")->text();
-      QVERIFY2(totals.contains("4 of 4 will change"), qPrintable(totals));
+      QVERIFY2(totals.contains("4 assets will change"), qPrintable(totals));
     });
     QTRY_VERIFY_WITH_TIMEOUT(!w.bulk->busy(), 60000);
     QTRY_VERIFY_WITH_TIMEOUT(std::any_of(w.drafts->sources.begin(), w.drafts->sources.end(),
@@ -7686,7 +7684,7 @@ private slots:
     QVERIFY(w.close());
   }
 
-  void editorWindow() {
+  void editorLongFields() {
     {
       QTemporaryDir temp(root + "/wide-fields-XXXXXX");
       const auto path = temp.filePath("library");
@@ -7730,8 +7728,10 @@ private slots:
         auto* area = form->findChild<QScrollArea*>();
         auto* bar = area->verticalScrollBar();
         const int previousY = custom->y();
-        earlier->setMinimumHeight(earlier->height() + form->height());
-        QTRY_VERIFY(custom->y() > previousY + area->viewport()->height());
+        earlier->setMinimumHeight(previousY + form->height());
+        QTRY_VERIFY2_WITH_TIMEOUT(custom->y() > previousY + area->viewport()->height(),
+            qPrintable(QString("field y=%1, previous=%2, viewport=%3").arg(custom->y()).arg(previousY)
+                .arg(area->viewport()->height())), waitMs);
         QTRY_VERIFY(!custom->visibleRegion().isEmpty());
         bar->triggerAction(QAbstractSlider::SliderToMinimum);
         earlier->setMinimumHeight(0);
@@ -7754,6 +7754,9 @@ private slots:
       QVERIFY(form->close());
       QVERIFY(host.close());
     }
+  }
+
+  void editorWindow() {
     using J = nlohmann::json;
     const auto shots = qEnvironmentVariable("AM_DETAILS_SHOTS");
     QTemporaryDir dir(shots + "/window-XXXXXX");
@@ -7804,8 +7807,10 @@ private slots:
     editor->resize(1600, 800);
     QTRY_VERIFY(editor->findChild<QPushButton*>("confirmSuggestion"));
     auto* accept = editor->findChild<QPushButton*>("confirmSuggestion");
-    auto* reject = editor->findChild<QPushButton*>("rejectSuggestion");
-    QVERIFY(reject && accept->mapTo(editor, QPoint()).y() == reject->mapTo(editor, QPoint()).y());
+    auto* more = editor->findChild<QPushButton*>("suggestionMore");
+    QVERIFY(more && more->menu()->findChild<QAction*>("rejectSuggestion"));
+    QVERIFY(accept->mapTo(editor, QPoint()).y() == more->mapTo(editor, QPoint()).y());
+    QVERIFY(navigation->item(2)->text().contains("1"));
     editor->resize(900, 700);
     w.findChild<QPushButton*>("editDetails")->click();
     QCOMPARE(w.findChildren<QWidget*>("detailsWindow").size(), 1);
@@ -7958,6 +7963,45 @@ private slots:
     QCOMPARE(line("inlineTitle"), title);
     QVERIFY(title->hasFocus());
     QCOMPARE(title->cursorPosition(), 4);
+    // Exercise removal on saved values, including empty text, zero, False
+    // and a physical value with a unit. Undo must restore each input.
+    auto clearAndUndo = [&](QString key, QString name, bool cross) {
+      auto input = [&] { return editor->findChild<QWidget*>(name); };
+      auto diagnostic = [&] {
+        return QString("%1, input=%2 changes=%3 error=%4").arg(key).arg(input() != nullptr)
+            .arg(drafts->changeCount(QString::fromStdString(id))).arg(editor->findChild<QPushButton*>("fieldError")->text());
+      };
+      QTRY_VERIFY2_WITH_TIMEOUT(input() && input()->isVisible(), qPrintable(diagnostic()), waitMs);
+      auto* remove = editor->findChild<QPushButton*>(name + "Clear");
+      QCOMPARE(bool(remove), cross);
+      if (remove) {
+        QVERIFY(!remove->accessibleName().isEmpty());
+        remove->setFocus();
+        QTest::keyClick(remove, Qt::Key_Space);
+      } else {
+        input()->setFocus();
+        QTest::keyClick(input(), Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(input(), Qt::Key_Delete);
+        navigation->setFocus();
+      }
+      QTRY_VERIFY2_WITH_TIMEOUT(editor->findChild<QPushButton*>("addValue-" + key), qPrintable(diagnostic()), waitMs);
+      auto* undo = editor->findChild<QPushButton*>("undo-" + key);
+      QVERIFY2(undo, qPrintable(diagnostic()));
+      undo->setFocus();
+      QTest::keyClick(undo, Qt::Key_Space);
+      QTRY_VERIFY2_WITH_TIMEOUT(input() && !drafts->hasChanges(), qPrintable(diagnostic()), waitMs);
+    };
+    clearAndUndo("title", "inlineTitle", true);
+    clearAndUndo("description", "inlineDescription", true);
+    clearAndUndo("license.name", "inlineLicense", false);
+    for (QString part : {"license.spdx", "license.url", "license.notice", "license.file_ref", "dates.acquired", "dates.published"})
+      clearAndUndo(part, "inline-" + part, part.startsWith("dates.") || part.endsWith("file_ref"));
+    for (const auto& def : drafts->definitions) {
+      auto key = "field-" + QString::fromStdString(def.value("id", ""));
+      auto type = def.value("type", "");
+      clearAndUndo(key, key, type != "integer" && type != "decimal" && type != "url" && type != "datetime");
+      if (QTest::currentTestFailed()) return;
+    }
     QVERIFY(editor->close());
     // A missing date already shows today, so confirming it stores today.
     auto* panel = w.findChild<QDockWidget*>("details");
@@ -7980,6 +8024,25 @@ private slots:
     drafts->discard(QString::fromStdString(id));
     QVERIFY(w.close());
     QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+  }
+
+  void editorGeometry() {
+    QTemporaryDir dir(root + "/editor-geometry-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    MainWindow host(startup(dir.path()));
+    host.show();
+    QTRY_VERIFY_WITH_TIMEOUT(host.ready(), waitMs);
+    host.openLibrary(lib);
+    auto* c = host.findChild<Catalog*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 4, waitMs);
+    chooseRow(c, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(host.findChild<QPushButton*>("editDetails"), waitMs);
+    host.findChild<QPushButton*>("editDetails")->click();
+    auto* editor = host.findChild<QWidget*>("detailsWindow");
+    QVERIFY(editor && editor->close());
+    QVERIFY(host.close());
+    QTRY_VERIFY_WITH_TIMEOUT(host.ready(), waitMs);
     app::UserConfig normal, safe;
     const auto settings = read(dir.filePath("config/ui.toml")).toStdString();
     QVERIFY(app::parse_config(File::ui, settings, normal) && !normal.editor_geometry.empty());

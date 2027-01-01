@@ -72,7 +72,7 @@ class TagManager final : public QDialog {
   bool writable() const;
   void edit(Request, std::function<void()> saved = {}, std::function<void(QString)> complete = {});
   void lookup(std::vector<Filter>, std::function<void(std::vector<Assets>)>);
-  void plan(am::application::WindowBulk, Filter);
+  void plan(am::application::WindowBulk, Filter, std::function<void()> back = {});
   QPushButton* button(QBoxLayout*, QString name, QString text, std::function<void()> clicked);
   QListWidget* options;
   QLabel *optionsTitle, *propagation;
@@ -88,10 +88,11 @@ class TagManager final : public QDialog {
   QWidget* categoryFiles;
   QLabel* noAssets;
   enum class PathMode { Add, Edit, Move };
-  void editPath(PathMode);
+  void editPath(PathMode, std::vector<std::string> initial = {});
   QWidget* createTags();
   std::vector<std::string> tagKeys(bool omitMain = false) const;
-  void replaceTags(bool unify, QString initial = {});
+  void replaceTags(bool unify, QString initial = {}, bool keepLink = true);
+  void replacePlan(bool unify, std::vector<std::string> keys, std::string to, bool link);
   void addTag();
   void unlinkTag();
 };

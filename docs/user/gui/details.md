@@ -20,7 +20,7 @@ Double-click a row, click its pencil, or use **Tab** and the arrow keys to focus
 - **Esc** or **Cancel** abandons the whole row, including changes to chips and checkboxes.
 - Moving to another row confirms your changes. Leaving an unchanged row makes no edit. If a value is invalid, correct it or press **Esc** before moving on.
 - Clearing the text removes the value. Use the [editor window](#edit-details) to store an empty string. A saved empty string, zero and **False** all count as values.
-- **Not written** marks a pending change. **Undo** reverses that field's change. **Write changes** and **Discard** appear below the sections when a draft exists.
+- **Not written** marks a pending change. **Undo** reverses that field's change. **Write Changes** and **Discard** appear below the sections when a draft exists.
 
 ### Not filled in
 
@@ -28,14 +28,16 @@ Empty optional fields are hidden. At the end of Details, expand **Not filled in*
 
 ## Edit details
 
-Choose **Edit details…** in the panel or **Edit → Edit Details…**. The window stays open while you use the catalog. **Previous** and **Next** follow the current catalog order and update the selection. Select exactly one Asset to see its form.
+Choose **Edit Details…** in the panel or **Edit → Edit Details…**. The window stays open while you use the catalog. The arrows beside the position counter follow catalog order and update the selection. Select exactly one Asset to see its form.
+
+![Edit Details with section navigation](images/edit-details.png)
 
 Choose a section on the left to scroll to it. On a narrow window, labels move above their fields. The footer counts pending changes only while you have edits. Hover over a suggestion for its origin. With several suggestions you can confirm or dismiss them together. The window and Details share one draft. Starting a row edit in Details while the window is open takes you to the same field in the window. Background updates preserve unfinished input and tag suggestions.
 
-- Choose **+** beside **Not set** to open a field. Press **Enter** to accept the displayed value, including an empty string where allowed. Choose **×** to remove a value.
-- Change an author's name or role together. Use **+ Add author** for another author. Under **Links and dates**, enter a full address such as `https://example.com/page` and a relation key such as `source` or `project-page`. The editor trims spaces around the address when you save it or move it to Sources. A simple key starts with a lowercase letter and can include lowercase letters, digits, underscores and hyphens. Plugin keys are also supported.
+- Choose **+** beside **Not set** to open a field. Press **Enter** to accept the displayed value, including an empty string where allowed. Use **×** to remove the value entirely from Title, Description, custom text, dates, choices and file fields. Erase the text to remove a license detail, number, URL or timestamp.
+- Change an author's name or role together. Use **Add Author** for another author. Under **Links and dates**, enter a full address such as `https://example.com/page` and a relation key such as `source` or `project-page`. The editor trims spaces around the address when you save it or move it to Sources. A simple key starts with a lowercase letter and can include lowercase letters, digits, underscores and hyphens. Plugin keys are also supported.
 - A message below a field explains an error. Click the message at the bottom to return to that field. Correct the input or press **Esc** before switching Assets, writing or closing.
-- **Close** keeps the draft. **Ctrl+S** writes pending drafts. You can keep editing during a write. Later changes go into the next revision.
+- **Discard** drops this Asset’s edits. For more than one change, check the count and confirm. **Close** keeps the draft. **Ctrl+S** writes pending drafts. You can keep editing during a write. Later changes go into the next revision.
 - In safe mode, with read-only access, or in [Trash](trash.md), you can review the form with editing disabled.
 
 To change the cover, select an image in [Files](files.md), expand **Cover** in Details and choose **Set as Cover**. The draft shows its [original file name](files.md#original-names).
@@ -44,7 +46,7 @@ To change the cover, select an image in [Files](files.md), expand **Cover** in D
 
 In **Details**, expand **Sources** to see where the Asset came from. Hover over a link for the address or choose **Copy link**. In both **Sources** and **Links**, only HTTP and HTTPS links open in the browser. You can still copy other addresses.
 
-Choose **Edit details… → Sources → Add source**. Select a type and enter a name, a link or both. Start typing a name to pick an existing source from this library. A suggestion fills all three fields. You can keep typing while the list loads. An unfamiliar type from a file keeps its original spelling.
+Choose **Edit Details… → Sources → Add source**. Select a type and enter a name, a link or both. Start typing a name to pick an existing source from this library. A suggestion fills all three fields. You can keep typing while the list loads. An unfamiliar type from a file keeps its original spelling.
 
 For **Telegram channel**, enter `@example_models` or `t.me/s/example_models` in either field and press **Tab**. Check the name **example_models** and link `https://t.me/example_models`. A post such as `t.me/example_models/42` keeps its post number. For private or invitation links, enter a name yourself if needed. No network lookup takes place. An existing value in the other field stays intact. If a post or invitation in the name field needs the occupied link field, clear the link or correct the name.
 
@@ -76,13 +78,15 @@ Search a full category path or open **Choose categories…**. Check the paths to
 
 Choose [State → Needs review](filters.md#state) to work through Assets with pending suggestions. When you resolve the last suggestion on an Asset, the selection moves to the next result, or to the previous one at the end of the list. Other draft changes stay with the Asset.
 
-**Dismiss** updates the list immediately. For **Confirm** and **Record rejection**, the list updates when the draft is written. In manual mode, choose **Write Changes** to apply those decisions.
+**Dismiss** updates the list immediately. For **Confirm** and **Record Rejection**, the list updates when the draft is written. In manual mode, choose **Write Changes** to apply those decisions.
 
-When suggestions are available, expand **Suggestions**. A question mark and the word **Suggested** distinguish each proposal from saved values. The row shows the field, value, handler and version, basis and confidence.
+In Edit Details, the section list counts suggestions. Each row shows the proposed value and confidence as a percentage when available. Use **More → Record Rejection** to keep a record of your decision.
 
-- **Confirm** adds the value and its supporting claim to your draft. **Confirm all** accepts every supported suggestion. For competing values of the same scalar field, choose one.
-- **Record rejection** adds a rejection claim to the draft. Writing it also dismisses that suggestion for the current basis.
-- **Dismiss** hides the proposal locally and removes any pending decision for that row. **Dismiss all** does this for all open proposals. Dismissal alone leaves the ZIP revision unchanged.
+In the panel, expand **Suggestions**. A question mark and the word **Suggested** distinguish each proposal from saved values. The row shows the field, value, handler and version, basis and confidence.
+
+- **Confirm** adds the value and its supporting claim to your draft. **Confirm All** accepts every supported suggestion. For competing values of the same scalar field, choose one.
+- **Record Rejection** adds a rejection claim to the draft. Writing it also dismisses that suggestion for the current basis.
+- **Dismiss** hides the proposal locally and removes any pending decision for that row. **Dismiss All** does this for all open proposals. Dismissal alone leaves the ZIP revision unchanged.
 
 Before writing, the last choice for a row wins. If only **Dismiss** is available, hover over it for the reason. A missing unit or unsupported target prevents writing a claim. A changed or missing proposal can stop a write. Review the draft and the current suggestions before retrying or discarding.
 
