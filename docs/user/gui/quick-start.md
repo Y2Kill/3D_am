@@ -90,13 +90,13 @@ Choose **Help → About…** to check the AM and Qt versions, the program licens
 and the active settings folder. Choose **Copy** to share only the program name, version, Qt version and operating system. **Third-Party Licenses** shows notices for bundled components.
 The path uses `~` for your home folder or `<exe-dir>` for the application folder.
 
-Choose **Third-party licenses** to show or hide the bundled notices.
+Choose **Third-Party Licenses** to show or hide the bundled notices.
 In the Windows ZIP, the full texts are in `licenses` beside the program.
 A development build may have no bundled notices.
 
 ## Running on Linux
 
-The first beta is for Windows only. If you built a separate Linux archive, open a terminal in its folder on an x86-64 Ubuntu desktop. Replace `0.1.0` with your build version.
+The beta is for Windows only. If you built a separate Linux archive, open a terminal in its folder on an x86-64 Ubuntu desktop. Replace `0.1.0` with your build version.
 
 ```sh
 tar xzf am-linux-0.1.0.tar.gz
