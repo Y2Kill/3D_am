@@ -524,11 +524,8 @@ class ChipLabel final : public QLabel {
     auto area = contentsRect().adjusted(margin(), 0, -margin(), 0);
     auto shown = fontMetrics().elidedText(text(), Qt::ElideMiddle, area.width());
     painter.drawItemText(area, Qt::AlignVCenter | Qt::AlignLeft, palette(), isEnabled(), shown, foregroundRole());
-    if (hasFocus()) {
-      QStyleOptionFocusRect focus;
-      focus.initFrom(this);
-      painter.drawPrimitive(QStyle::PE_FrameFocusRect, focus);
-    }
+    if (hasFocus() && rules::showFocus())
+      rules::drawFocus(&painter, rect().adjusted(0, 0, -1, -1), palette().accent().color());
   }
 };
 

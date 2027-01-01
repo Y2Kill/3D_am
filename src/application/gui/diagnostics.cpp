@@ -176,7 +176,7 @@ namespace {
 class PeriodBox final : public QComboBox {
   void paintEvent(QPaintEvent* event) override {
     QComboBox::paintEvent(event);
-    if (hasFocus()) {
+    if (hasFocus() && rules::showFocus()) {
       QPainter painter(this);
       painter.setPen(QPen(palette().buttonText(), 2));
       painter.drawRect(rect().adjusted(1, 1, -1, -1));
@@ -280,8 +280,8 @@ class LineDelegate final : public QStyledItemDelegate {
         painter->drawLine(left, y + 2, right, y + 2);
       }
     }
-    if (option.state.testFlag(QStyle::State_HasFocus))
-      painter->drawRect(0, rect.top(), option.widget->width() - 2, rect.height() - 1);
+    if (option.state.testFlag(QStyle::State_HasFocus) && rules::showFocus())
+      rules::drawFocus(painter, {0, rect.top(), option.widget->width() - 2, rect.height() - 1}, colors.accent().color());
     painter->restore();
   }
  private:

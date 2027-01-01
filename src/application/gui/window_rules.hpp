@@ -10,11 +10,17 @@ class QCheckBox;
 class QLabel;
 class QVBoxLayout;
 class QLineEdit;
+class QPainter;
 
 namespace rules {
 bool highContrast();
 void styleView(QWidget*);
 void refreshViews();
+// A focus frame helps only while focus is moved from the keyboard. After a
+// mouse click the selection already shows the place. One state for the program.
+void trackFocus();
+bool showFocus();
+void drawFocus(QPainter*, const QRect&, const QColor&, int radius = 0);
 QColor warningColor(const QPalette&);
 // Fusion barely darkens a checked button in the dark theme. Paint it like a selected row.
 class ToggleButton final : public QToolButton {

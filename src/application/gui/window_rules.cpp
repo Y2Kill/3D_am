@@ -6,6 +6,7 @@
 #include <QStyleHints>
 #include <QProxyStyle>
 #include <QPainter>
+#include <QPointer>
 #include <QStyleOptionViewItem>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
 #include <QAccessibilityHints>
@@ -14,6 +15,7 @@
 
 #include <QDir>
 #include <QEvent>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QScreen>
@@ -34,6 +36,44 @@ QColor warningColor(const QPalette& p) {
 }
 
 namespace {
+bool keyboard = false;
+class FocusTracker final : public QObject {
+ public:
+  using QObject::QObject;
+
+ private:
+  bool eventFilter(QObject*, QEvent* event) override {
+    switch (event->type()) {
+      case QEvent::KeyPress: case QEvent::ShortcutOverride:
+        // Shortcuts never arrive as a key press.
+        switch (static_cast<QKeyEvent*>(event)->key()) {
+          case Qt::Key_Tab: case Qt::Key_Backtab: case Qt::Key_F6:
+          case Qt::Key_Left: case Qt::Key_Right: case Qt::Key_Up: case Qt::Key_Down:
+          case Qt::Key_Home: case Qt::Key_End: case Qt::Key_PageUp: case Qt::Key_PageDown:
+            set(true); break;
+          default: break;
+        }
+        break;
+      case QEvent::FocusIn: {
+        const auto reason = static_cast<QFocusEvent*>(event)->reason();
+        if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason)
+          set(true);
+        break;
+      }
+      case QEvent::MouseButtonPress: case QEvent::MouseButtonDblClick: case QEvent::TouchBegin: set(false); break;
+      default: break;
+    }
+    return false;
+  }
+  static void set(bool on) {
+    if (keyboard == on) return;
+    keyboard = on;
+    auto* focus = QApplication::focusWidget();
+    if (!focus) return;
+    focus->update();
+    if (auto* view = qobject_cast<QAbstractItemView*>(focus)) view->viewport()->update();
+  }
+};
 // Native tree selection can use a themed bitmap regardless of Highlight.
 // Use the palette-aware item painter and keep the focus outline independent.
 class ItemStyle final : public QProxyStyle {
@@ -51,13 +91,8 @@ class ItemStyle final : public QProxyStyle {
       copy.icon = QIcon(item->icon.pixmap(copy.decorationSize, painter->device()->devicePixelRatioF()));
     }
     QProxyStyle::drawControl(element, &copy, painter, widget);
-    if (item->state & State_HasFocus) {
-      painter->save();
-      painter->setPen(QPen(item->palette.text(), 1, Qt::DashLine));
-      painter->setBrush(Qt::NoBrush);
-      painter->drawRect(item->rect.adjusted(1, 1, -2, -2));
-      painter->restore();
-    }
+    if ((item->state & State_HasFocus) && showFocus())
+      drawFocus(painter, item->rect.adjusted(1, 1, -2, -2), item->palette.accent().color());
   }
 };
 // Soft selection shared by lists and checked buttons.
@@ -72,6 +107,22 @@ QPalette selectionColors() {
   return colors;
 }
 }  // namespace
+
+void trackFocus() {
+  static QPointer<FocusTracker> tracker;
+  if (tracker) return;
+  tracker = new FocusTracker(qApp);
+  qApp->installEventFilter(tracker);
+}
+bool showFocus() { return keyboard || highContrast(); }
+void drawFocus(QPainter* painter, const QRect& rect, const QColor& color, int radius) {
+  painter->save();
+  painter->setPen(QPen(color, 1));
+  painter->setBrush(Qt::NoBrush);
+  if (radius) painter->drawRoundedRect(rect, radius, radius);
+  else painter->drawRect(rect);
+  painter->restore();
+}
 
 void styleView(QWidget* widget) {
   auto* view = qobject_cast<QAbstractItemView*>(widget);
@@ -105,11 +156,7 @@ void ToggleButton::paintEvent(QPaintEvent* event) {
   p.setBrush(isEnabled() ? colors.highlight() : colors.button());
   p.setPen(isEnabled() ? colors.accent().color() : colors.mid().color());
   p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 3, 3);
-  if (hasFocus()) {
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(colors.text().color(), 1, Qt::DashLine));
-    p.drawRect(rect().adjusted(3, 3, -4, -4));
-  }
+  if (hasFocus() && showFocus()) drawFocus(&p, rect().adjusted(3, 3, -4, -4), colors.accent().color());
   p.setPen(colors.text().color());
   p.drawText(rect(), Qt::AlignCenter | Qt::TextShowMnemonic, text());
 }

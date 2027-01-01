@@ -247,7 +247,7 @@ public:
     QElapsedTimer watch;
     if (trace) watch.start();
     const bool selected = option.state.testFlag(QStyle::State_Selected);
-    const bool focus = option.state.testFlag(QStyle::State_HasFocus);
+    const bool focus = option.state.testFlag(QStyle::State_HasFocus) && rules::showFocus();
     const auto& pal = option.palette;
     const auto ink = selected ? pal.highlightedText().color() : pal.text().color();
     const auto accent = pal.accent().color();
@@ -259,11 +259,7 @@ public:
     p->setBrush(selected ? pal.highlight() : pal.base());
     p->setPen(QPen(selected ? accent : border, selected ? 2 : 1));
     p->drawRoundedRect(z.card, 7, 7);
-    if (focus) {
-      p->setBrush(Qt::NoBrush);
-      p->setPen(QPen(ink, 1, Qt::DashLine));
-      p->drawRoundedRect(z.card.adjusted(3, 3, -3, -3), 4, 4);
-    }
+    if (focus) rules::drawFocus(p, z.card.adjusted(3, 3, -3, -3), accent, 4);
     const auto lookup = trace ? watch.nsecsElapsed() : 0;
     const auto* cover = catalog ? catalog->model->cover(row) : nullptr;
     const auto previewStart = trace ? watch.nsecsElapsed() : 0;

@@ -12156,6 +12156,52 @@ private slots:
       QVERIFY2(target->hasFocus(), action ? "button" : "field");
     }
   }
+  void focusFrame() {
+    QTemporaryDir dir;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+    for (bool dark : {false, true}) {
+      w.config.data.theme = dark ? "dark" : "light";
+      w.applyTheme();
+      QDialog form(&w);
+      auto* box = new QHBoxLayout(&form);
+      auto* list = new QListWidget;
+      list->addItems({"One", "Two"});
+      auto* table = new QTableWidget(2, 2);
+      auto* toggle = new rules::ToggleButton;
+      toggle->setText("Cards");
+      toggle->setCheckable(true);
+      toggle->setChecked(true);
+      toggle->setFocusPolicy(Qt::StrongFocus);
+      for (QWidget* view : std::initializer_list<QWidget*>{list, table, toggle}) box->addWidget(view);
+      form.show();
+      form.activateWindow();
+      QTRY_VERIFY2_WITH_TIMEOUT(form.isActiveWindow(), qPrintable(focusStateFor(w)), waitMs);
+      table->setCurrentCell(0, 0);
+      list->setCurrentRow(0);
+      QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+      QTRY_VERIFY2_WITH_TIMEOUT(list->hasFocus(), qPrintable(focusStateFor(w)), waitMs);
+      QVERIFY(!rules::showFocus());
+      // Selection stays, so only the frame can change the picture.
+      for (QWidget* target : std::initializer_list<QWidget*>{list, table, toggle}) {
+        target->setFocus(Qt::MouseFocusReason);
+        QTRY_VERIFY2_WITH_TIMEOUT(target->hasFocus(), qPrintable(focusStateFor(w)), waitMs);
+        QCoreApplication::processEvents();
+        const auto mouse = target->grab().toImage();
+        QTest::keyClick(target, Qt::Key_Home);
+        QVERIFY(rules::showFocus());
+        const auto keys = target->grab().toImage();
+        QVERIFY2(mouse != keys, target->metaObject()->className());
+        QTest::mouseClick(&form, Qt::LeftButton, {}, {1, 1});
+        QVERIFY(!rules::showFocus());
+        QVERIFY2(target->grab().toImage() == mouse, target->metaObject()->className());
+      }
+      QTest::keyClick(toggle, Qt::Key_Tab);
+      QVERIFY(rules::showFocus());
+      QTest::mouseClick(&form, Qt::LeftButton, {}, {1, 1});
+    }
+  }
   void importConcurrent() {
     QTemporaryDir dir(qEnvironmentVariable("AM_IMPORT_ROOT") + "/concurrent-XXXXXX");
     QProcess gen;

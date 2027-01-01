@@ -319,6 +319,7 @@ MainWindow::MainWindow() {
   connect(jobsWindow, &JobCenter::recordsChanged, fileActions, &FileActions::refresh);
   connect(jobsWindow,&JobCenter::recordsChanged,workingCopies,&WorkingCopies::jobsChanged);
   drafts->bind();
+  rules::trackFocus();
   qApp->installEventFilter(this);
   catalog->bind();
   options.record("menus_ready");
