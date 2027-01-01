@@ -23,7 +23,8 @@ QString fieldName(const QJsonObject& p) {
   if (action.startsWith("category.")) return QCoreApplication::translate("JobCenter", "Categories");
   if (action.startsWith("suggestion.")) return QCoreApplication::translate("JobCenter", "Suggestions");
   if (action.startsWith("field.")) {
-    const auto definition = p["args"].toObject()["definition"].toObject();
+    auto definition = p["args"].toObject()["definition"].toObject();
+    if (definition.isEmpty()) definition = p["window_definitions"].toObject()[name].toObject();
     return definition["name"].toString(QCoreApplication::translate("JobCenter", "Custom field"));
   }
   if (name.isEmpty()) name = action.section('.', 0, 0);
@@ -89,7 +90,14 @@ JobRow describeJob(const am::contracts::JobRecord& record, QString source) {
       }
     }
   }
-  if (record.type == "metadata.bulk") row.group = row.params["window_group"].toString();
+  if (record.type == "metadata.bulk") {
+    row.group = row.params["window_group"].toString();
+    if (record.state == State::succeeded) {
+      for (const auto& id : row.params["window_skipped"].toArray())
+        if (!id.toString().isEmpty()) row.errors.insert(id.toString());
+      row.attention |= !row.errors.isEmpty();
+    }
+  }
   if (source.isEmpty())
     for (const auto* key : {"original_name", "source", "name", "plan_path", "target_dir", "to"}) {
       source = row.params[key].toString();

@@ -1,4 +1,7 @@
 #include <QTableWidget>
+#ifdef _WIN32
+#include <share.h>
+#endif
 #include "window.hpp"
 
 namespace { constexpr int waitMs = 90000; }
@@ -1146,7 +1149,7 @@ private slots:
       if (qobject_cast<rules::NameDialog*>(target->window()) || qobject_cast<rules::Question*>(target->window()))
         QCOMPARE(target->window()->focusWidget(), target);
     };
-    for (const char* place : {"moveToTrash", "closeJobs", "clearHistory", "jobCancel", "jobWarning", "discardAsset",
+    for (const char* place : {"moveToTrash", "closeJobs", "clearHistory", "jobCancel", "jobWarning", "bulkRetryQuestion", "discardAsset",
                               "stopRestore", "deleteWorkspace", "deleteSearch", "disconnect", "removeTag",
                               "merge", "removeField", "editorDiscardQuestion"}) {
       rules::Question prompt(&window, place, "Question", "Continue?", {}, "Continue");
@@ -5669,6 +5672,317 @@ private slots:
       QVERIFY2(std::find(tags.begin(), tags.end(), tag) != tags.end(), (tag + (" is missing in " + tags.dump())).c_str());
   }
 
+  void bulkRetry() {
+    QTemporaryDir dir(bulkShots() + "/retry-XXXXXX");
+    auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+    manualMode(w);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* bulk = w.findChild<BulkController*>();
+    auto* drafts = w.findChild<DraftQueue*>();
+    auto* jobs = w.findChild<JobCenter*>();
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && drafts->editable(), waitMs);
+    chooseRow(c, 0);
+    const auto id = c->model->row(0).id;
+    QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("editDetails"), waitMs);
+    editTitle(w, "Unwritten");
+    chooseRow(c, 1, true);
+    QVERIFY(supportTitle(lib, id));
+    QTRY_VERIFY_WITH_TIMEOUT(action(w, "asset.bulk")->isEnabled(), waitMs);
+    editSelection(w, "tags", "add", "Retry sample", "Write and Continue");
+    auto* dialog = w.findChild<QDialog*>("bulkProgress");
+    auto* retry = dialog->findChild<QPushButton*>("bulkRetryFailed");
+    auto* status = dialog->findChild<QLabel*>("bulkStatus");
+    auto* summary = dialog->findChild<QLabel*>("bulkSummary");
+    auto idle = [&] { return !bulk->busy() && !jobs->hasWork(); };
+    auto state = [&] { return status->text() + " / " + summary->text() + " / " + retry->toolTip(); };
+    QTRY_VERIFY2_WITH_TIMEOUT(idle() && retry->isVisible() && retry->isEnabled(), qPrintable(state()), waitMs);
+    QCOMPARE(retry->accessibleName(), "Retry Failed");
+    dialog->activateWindow();
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->isActiveWindow(), waitMs);
+    for (int i = 0; i < 10 && !retry->hasFocus(); ++i) QTest::keyClick(dialog, Qt::Key_Tab);
+    QVERIFY(retry->hasFocus());
+    answerDraft(w, "Cancel");
+    QTest::keyClick(retry, Qt::Key_Space);
+    QVERIFY(idle() && drafts->hasChanges());
+    answerDraft(w, "Write and Continue");
+    QTest::keyClick(retry, Qt::Key_Space);
+    QTRY_VERIFY2_WITH_TIMEOUT(idle() && retry->isVisible() && retry->isEnabled() &&
+                              status->text().contains("0 assets changed"), qPrintable(state()), waitMs);
+    QVERIFY(summary->text().contains("1 not changed"));
+    drafts->discard(id);
+    QTRY_VERIFY_WITH_TIMEOUT(!drafts->hasChanges(), waitMs);
+    QTest::keyClick(retry, Qt::Key_Space);
+    QTRY_VERIFY2_WITH_TIMEOUT(idle() && retry->isHidden() && status->text().contains("1 asset changed"),
+                              qPrintable(state()), waitMs);
+    QVERIFY(w.close());
+  }
+
+  void bulkRetryHistory() {
+    QTemporaryDir dir(bulkShots() + "/history-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QProcess gen;
+    gen.start(qEnvironmentVariable("AM_GEN_EXE"), {"--out", lib, "--profile", "query-v1", "--count", "5",
+                                                   "--assume-capabilities", "--json"});
+    QVERIFY2(gen.waitForFinished(300000) && gen.exitCode() == 0, gen.readAllStandardError().constData());
+    if (!storageWritable(lib)) return;
+    const auto folder = bulkShots() + "/retry-" + qEnvironmentVariable("QT_SCALE_FACTOR", "1");
+    QVERIFY(QDir().mkpath(folder));
+    auto capture = [&](QWidget* target, QString key, QString theme) {
+      const auto original = target->size();
+      for (bool small : {false, true}) {
+        target->resize(small ? target->minimumSizeHint().expandedTo(target->minimumSize()) : original);
+        QApplication::processEvents();
+        QVERIFY(target->grab().save(folder + "/" + key + "-" + theme + (small ? "-min" : "") + ".png"));
+        if (small && (key == "center" || key == "retried")) {
+          auto* select = target->findChild<QPushButton*>("jobselect");
+          QVERIFY(select);
+          // At high scale the whole form can scroll as well as its details.
+          for (auto* parent = select->parentWidget(); parent && parent != target; parent = parent->parentWidget())
+            if (auto* area = qobject_cast<QScrollArea*>(parent)) area->ensureWidgetVisible(select, 4, 4);
+          QVERIFY(target->grab().save(folder + "/" + key + "-" + theme + "-actions.png"));
+          for (auto* area : target->findChildren<QScrollArea*>())
+            if (area->isAncestorOf(select)) {
+              area->verticalScrollBar()->setValue(0);
+              area->horizontalScrollBar()->setValue(0);
+            }
+        }
+      }
+      target->resize(original);
+    };
+    auto revisions = [&]() {
+      QMap<QString, quint64> values;
+      am::library::OpenOptions opts;
+      opts.mode = am::library::Mode::read_only;
+      auto library = am::library::Library::open(lib.toStdU16String(), opts);
+      if (!library) return values;
+      for (const auto& bucket : QDir(lib + "/assets").entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        for (const auto& file : QDir(lib + "/assets/" + bucket).entryList({"*.zip"}, QDir::Files)) {
+          const auto id = file.chopped(4);
+          auto snap = library->assets().snapshot({library->config().library_id, id.toStdString()});
+          if (snap) values.insert(id, snap->revision());
+        }
+      return values;
+    };
+    auto before = revisions();
+    QCOMPARE(before.size(), 5);
+    const auto id = before.firstKey();
+    const auto path = lib + "/assets/" + id.right(2) + "/" + id + ".zip";
+    QString job;
+    {
+      MainWindow w(startup(dir.path()));
+      w.show();
+      QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+      w.openLibrary(lib);
+      auto* c = w.findChild<Catalog*>();
+      auto* bulk = w.findChild<BulkController*>();
+      auto* jobs = w.findChild<JobCenter*>();
+      QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 5 && w.findChild<DraftQueue*>()->editable(), waitMs);
+      c->selectEverything();
+      QTRY_VERIFY_WITH_TIMEOUT(c->selectionCount() == 5 && action(w, "asset.bulk")->isEnabled(), waitMs);
+#ifdef _WIN32
+      std::unique_ptr<FILE, decltype(&fclose)> lock(nullptr, &fclose);
+#endif
+      editSelection(w, "tags", "add", "Workshop retry", {}, [&](QWidget*) {
+#ifdef _WIN32
+        lock.reset(_wfsopen(path.toStdWString().c_str(), L"rb", _SH_DENYRW));
+        QVERIFY(lock);
+#else
+        QVERIFY(QFile::rename(path, path + ".held"));
+#endif
+      });
+      auto* button = w.findChild<QPushButton*>("bulkRetryFailed");
+      auto* status = w.findChild<QLabel*>("bulkStatus");
+      QTRY_VERIFY2_WITH_TIMEOUT(!bulk->busy() && !jobs->hasWork() && button->isVisible(),
+                                qPrintable(status->text()), waitMs);
+#ifdef _WIN32
+      lock.reset();
+#else
+      QVERIFY(QFile::rename(path + ".held", path));
+#endif
+      QCOMPARE(status->text(), "4 assets changed");
+      auto partial = before;
+      for (auto it = partial.begin(); it != partial.end(); ++it) if (it.key() != id) ++it.value();
+      QCOMPARE(revisions(), partial);
+      for (auto theme : {QString("light"), QString("dark")}) {
+        action(w, qPrintable("theme." + theme))->trigger();
+        capture(button->window(), "result", theme);
+      }
+      QVERIFY(!jobs->hasWork());
+      QVERIFY(w.close());
+    }
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+    if (!w.hasLibrary()) w.openLibrary(lib);
+    auto* jobs = w.findChild<JobCenter*>();
+    auto* bulk = w.findChild<BulkController*>();
+    QTRY_VERIFY_WITH_TIMEOUT(w.hasLibrary() && w.findChild<DraftQueue*>()->editable() && !jobs->hasWork(), waitMs);
+    jobs->openCenter();
+    auto* tree = jobs->findChild<QTreeWidget*>("jobTable");
+    QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(), 1, waitMs);
+    tree->setCurrentItem(tree->topLevelItem(0));
+    job = tree->currentItem()->data(0, Qt::UserRole).toString();
+    auto retry = [&] { return jobs->findChild<QPushButton*>("jobretryBulk"); };
+    QTRY_VERIFY2_WITH_TIMEOUT(retry() && retry()->isEnabled(), qPrintable(tree->currentItem()->text(1)), waitMs);
+    QCOMPARE(retry()->accessibleName(), "Retry Failed");
+    for (auto theme : {QString("light"), QString("dark")}) {
+      action(w, qPrintable("theme." + theme))->trigger();
+      jobs->resize(1000, 680);
+      capture(jobs, "center", theme);
+      jobs->activateWindow();
+      QTRY_VERIFY_WITH_TIMEOUT(jobs->isActiveWindow(), waitMs);
+      tree->setFocus();
+      for (int n = 0; n < 40 && !retry()->hasFocus(); ++n) QTest::keyClick(jobs, Qt::Key_Tab);
+      QVERIFY(retry()->hasFocus());
+      bool shown = false;
+      QTimer::singleShot(0, jobs, [&] {
+        auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+        QVERIFY(box);
+        auto guard = qScopeGuard([&] { box->reject(); });
+        QCOMPARE(box->defaultButton(), box->cancelButton);
+        QVERIFY(box->text().contains("1 asset") && box->text().contains("Workshop retry"));
+        capture(box, "question", theme);
+        shown = true;
+        guard.dismiss();
+        QTest::keyClick(box, Qt::Key_Return);
+      });
+      QTest::keyClick(retry(), Qt::Key_Space);
+      QVERIFY(shown && !bulk->busy());
+    }
+    QTimer::singleShot(0, jobs, [&] {
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      QTest::keyClick(box->primary, Qt::Key_Space);
+    });
+    QTest::keyClick(retry(), Qt::Key_Space);
+    if (retry()) QTest::keyClick(retry(), Qt::Key_Space);
+    auto* status = w.findChild<QLabel*>("bulkStatus");
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork() && !bulk->busy() && tree->topLevelItemCount() == 2 &&
+                              status->text() == "1 asset changed", qPrintable(status->text()), waitMs);
+    for (auto& rev : before) ++rev;
+    QCOMPARE(revisions(), before);
+    jobs->openCenter(job);
+    QVERIFY(!retry());
+    QCOMPARE(jobs->findChild<QToolButton*>("jobFilter3")->text(), "Problems 0");
+    auto retried = [&] {
+      for (auto* label : jobs->findChildren<QLabel*>())
+        if (label->isVisible() && label->text().contains("Retried in a later job.")) return true;
+      return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(retried(), waitMs);
+    for (auto theme : {QString("light"), QString("dark")}) {
+      action(w, qPrintable("theme." + theme))->trigger();
+      capture(jobs, "retried", theme);
+    }
+    // Removing just the new record restores the original action and problem.
+    const auto first = tree->topLevelItem(0)->data(0, Qt::UserRole).toString();
+    jobs->openCenter(first == job ? tree->topLevelItem(1)->data(0, Qt::UserRole).toString() : first);
+    auto* remove = jobs->findChild<QAction*>("jobremove");
+    QVERIFY(remove && remove->isEnabled());
+    QTimer::singleShot(0, jobs, [] {
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      QTest::keyClick(box->primary, Qt::Key_Space);
+    });
+    remove->trigger();
+    auto* problems = jobs->findChild<QToolButton*>("jobFilter3");
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork() && tree->topLevelItemCount() == 1 &&
+                              problems->text() == "Problems 1", qPrintable(problems->text()), waitMs);
+    jobs->openCenter(job);
+    QTRY_VERIFY2_WITH_TIMEOUT(retry() && retry()->isEnabled(), qPrintable(problems->text()), waitMs);
+    QVERIFY(!retried());
+    QCOMPARE(revisions(), before);
+    QVERIFY(!jobs->hasWork());
+    QVERIFY(w.close());
+  }
+
+  void bulkRetryTrash() {
+    QTemporaryDir dir(bulkShots() + "/retry-trash-XXXXXX");
+    const auto lib = dir.filePath("library");
+    QVERIFY(viewerFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    if (!storageWritable(lib)) return;
+    auto options = startup(dir.path());
+    QString hide;
+    std::atomic_bool block{false};
+    options.beforeBulk = [&](size_t, std::stop_token) {
+      if (block.exchange(false)) QFile::rename(hide, hide + ".held");
+    };
+    MainWindow w(options);
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+    w.openLibrary(lib);
+    auto* c = w.findChild<Catalog*>();
+    auto* jobs = w.findChild<JobCenter*>();
+    auto* bulk = w.findChild<BulkController*>();
+    auto* button = w.findChild<QPushButton*>("bulkRetryFailed");
+    auto* status = w.findChild<QLabel*>("bulkStatus");
+    auto idle = [&] { return !bulk->busy() && !jobs->hasWork(); };
+    QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 4 && w.findChild<DraftQueue*>()->editable(), waitMs);
+    chooseRow(c, 0);
+    const auto id = c->model->row(0).id;
+    const auto active = lib + "/assets/" + id.right(2) + "/" + id + ".zip";
+    const auto trash = lib + "/trash/" + id + ".zip";
+    auto fail = [&](QString file, QString command) {
+      hide = file;
+      block = true;
+      QTRY_VERIFY2_WITH_TIMEOUT(action(w, qPrintable(command))->isEnabled(), qPrintable(command), waitMs);
+      action(w, qPrintable(command))->trigger();
+      QTRY_VERIFY2_WITH_TIMEOUT(idle() && button->isVisible() && button->isEnabled(),
+                                qPrintable(command + " / " + status->text()), waitMs);
+      QVERIFY(QFile::rename(file + ".held", file));
+    };
+    w.config.data.ask_before_trash = false;
+    fail(active, "asset.trash");
+    w.config.data.ask_before_trash = true;
+    QTimer::singleShot(0, &w, [&] {
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+      QVERIFY(box);
+      QTest::keyClick(box, Qt::Key_Escape);
+      QCOMPARE(box->objectName(), "moveToTrash");
+    });
+    QTest::keyClick(button, Qt::Key_Space);
+    QVERIFY(idle() && QFile::exists(active));
+    w.config.data.ask_before_trash = false;
+    QTest::keyClick(button, Qt::Key_Space);
+    QTRY_VERIFY2_WITH_TIMEOUT(idle() && QFile::exists(trash), qPrintable(status->text()), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && action(w, "library.show_trash")->isEnabled(), waitMs);
+    action(w, "library.show_trash")->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 1, waitMs);
+    chooseRow(c, 0);
+    fail(trash, "asset.restore");
+    QTest::keyClick(button, Qt::Key_Space);
+    QTRY_VERIFY2_WITH_TIMEOUT(idle() && QFile::exists(active), qPrintable(status->text()), waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 0, waitMs);
+    QCOMPARE(libraryFixture("--trash-fixture", lib, id), 0);
+    c->reload();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 1, waitMs);
+    chooseRow(c, 0);
+    int prompts = 0;
+    QTimer answer;
+    connect(&answer, &QTimer::timeout, &w, [&] {
+      auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+      if (!box || box->objectName() != "trashConfirm") return;
+      ++prompts;
+      const auto bytes = QLocale().toString(static_cast<qulonglong>(QFileInfo(trash).size()));
+      const auto content = box->text();
+      QTest::keyClick(box->primary, Qt::Key_Space);
+      QVERIFY2(content.contains(bytes), qPrintable(content));
+    });
+    answer.start(20);
+    fail(trash, "asset.purge");
+    QCOMPARE(prompts, 1);
+    QTest::keyClick(button, Qt::Key_Space);
+    QTRY_VERIFY2_WITH_TIMEOUT(idle() && !QFile::exists(trash), qPrintable(status->text()), waitMs);
+    QCOMPARE(prompts, 2);
+    QVERIFY(w.close());
+  }
+
   void bulkDrafts() {
     QTemporaryDir dir(bulkShots() + "/drafts-XXXXXX");
     auto lib = dir.filePath("library");
@@ -7207,17 +7521,20 @@ private slots:
     QCOMPARE(main->currentData().toString(), "wood");
     QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QLabel*>("managerDetails")->text().contains("4 assets"), waitMs);
     auto preview = [&] {
+      auto* replace = m->findChild<QPushButton*>("replaceTags");
+      QVERIFY2(replace->isEnabled(), qPrintable(replace->toolTip()));
       QTimer::singleShot(0, m, [] {
         auto* form = QApplication::activeModalWidget();
         QVERIFY(form);
         QTest::keyClick(form, Qt::Key_Return);
       });
-      QTest::keyClick(m->findChild<QPushButton*>("replaceTags"), Qt::Key_Space);
+      QTest::keyClick(replace, Qt::Key_Space);
       QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QPushButton*>("startBulk") &&
                                w.findChild<QPushButton*>("startBulk")->isEnabled(), waitMs);
       QVERIFY(w.findChild<QLabel*>("planTotals")->text().contains("4 assets will change"));
     };
     preview();
+    QVERIFY(!QTest::currentTestFailed());
     w.findChild<QDialog*>("bulkPlan")->reject();
     QTRY_VERIFY(!w.findChild<QDialog*>("bulkPlan"));
     auto reader = am::catalog::query::Service::open(lib.toStdU16String());
@@ -7225,8 +7542,10 @@ private slots:
     auto before = reader->manager_values();
     QVERIFY(before && !before->tags.at("wood").dictionary);
     preview();
+    QVERIFY(!QTest::currentTestFailed());
     w.findChild<QPushButton*>("startBulk")->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!bulk->busy(), 60000);
+    auto* jobs = w.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!bulk->busy() && !jobs->hasWork(), qPrintable(w.findChild<QLabel*>("bulkStatus")->text()), waitMs);
     QTRY_VERIFY_WITH_TIMEOUT(list->model()->index(0, 1).data().toString().contains("synonym of Wood"), waitMs);
     auto result = reader->manager_values();
     QVERIFY(result);

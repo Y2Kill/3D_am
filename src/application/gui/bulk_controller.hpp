@@ -48,6 +48,13 @@ class BulkController final : public QObject {
   void finished();
   void activityChanged();
  private:
+  friend class JobCenter;
+  QStringList resultJobs, resultState;
+  app::WindowBulk resultRetry;
+  QPushButton* retryButton;
+  void refreshRetry();
+  void retry(QStringList jobs, bool fromCenter);
+  QString retryReason(const app::WindowBulk&) const;
   friend void exerciseAssetEdits(bool);
   QThreadPool worker;
   std::mutex progressMutex;
@@ -76,7 +83,7 @@ class BulkController final : public QObject {
   std::function<void()> onAccept;
   Return returnToForm;
   void edit(app::WindowBulk, std::function<bool(app::WindowBulk&)>);
-  void begin(app::WindowBulk, std::function<void()> accepted = {}, Return = {});
+  void begin(app::WindowBulk, std::function<void()> accepted = {}, Return = {}, bool fromCenter = false);
   void launch();
   void showPlan();
   void startJob();

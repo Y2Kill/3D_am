@@ -58,6 +58,10 @@ You can keep browsing and editing while the job runs. Drafts for other Assets ar
 
 **Cancel** stops the job and keeps completed changes. The result counts distinct Assets, even for multiple suggestions. Check partial changes, individual reasons and any remaining work. Choose **Select These** to select unsuccessful or unprocessed Assets in the catalog. This clears search filters and opens the relevant Library or Trash view.
 
+After fixing the problem, choose **Retry Failed** to run the unsuccessful changes again in this window. Changes that succeeded or needed no action are left alone. The edit starts without another plan. The usual prompts for unwritten changes, Trash and permanent deletion still apply. You can also [retry from Job Center](jobs.md#retry-a-bulk-edit).
+
+Only originally selected suggestions can be retried. New suggestions stay untouched. If unwritten changes prevented selection, use **Select These** to review suggestions for those Assets. Tag spellings and category paths come from the original edit, even if the dictionary has changed. If a required custom field was removed or its definition is incompatible, review the edit again before applying it.
+
 When closing during an edit, choose **Pause and Close**, **Wait and Close** or **Stay**. See [Close and continue](jobs.md#close-and-continue).
 
 See also [Trash](trash.md) and [Write or discard](details.md#write-or-discard).

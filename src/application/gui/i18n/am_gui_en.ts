@@ -845,6 +845,98 @@ Status: %6</translation>
         <source>%1 needed no changes</source>
         <translation>%1 needed no changes</translation>
     </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tags</translation>
+    </message>
+    <message>
+        <source>Categories</source>
+        <translation>Categories</translation>
+    </message>
+    <message>
+        <source>Restore from Trash</source>
+        <translation>Restore from Trash</translation>
+    </message>
+    <message>
+        <source>Update the embedded definition of “%1”</source>
+        <translation>Update the embedded definition of “%1”</translation>
+    </message>
+    <message>
+        <source>Clear “%1”, including newer values</source>
+        <translation>Clear “%1”, including newer values</translation>
+    </message>
+    <message>
+        <source>%1 · Add “%2”</source>
+        <translation>%1 · Add “%2”</translation>
+    </message>
+    <message>
+        <source>%1 · Remove “%2”</source>
+        <translation>%1 · Remove “%2”</translation>
+    </message>
+    <message>
+        <source>%1 · Replace matching “%2” with “%3”</source>
+        <translation>%1 · Replace matching “%2” with “%3”</translation>
+    </message>
+    <message>
+        <source>Set “%1” to “%2”</source>
+        <translation>Set “%1” to “%2”</translation>
+    </message>
+    <message>
+        <source>%1 · 1 asset</source>
+        <translation>%1 · 1 asset</translation>
+    </message>
+    <message>
+        <source>%1 · %2 assets</source>
+        <translation>%1 · %2 assets</translation>
+    </message>
+    <message>
+        <source>This replaces newer values for the affected fields.</source>
+        <translation>This replaces newer values for the affected fields.</translation>
+    </message>
+    <message>
+        <source>Retry Failed</source>
+        <translation>Retry Failed</translation>
+    </message>
+    <message>
+        <source>This job has no saved field definition. Review the assets in the catalog.</source>
+        <translation>This job has no saved field definition. Review the assets in the catalog.</translation>
+    </message>
+    <message>
+        <source>This library is read-only.</source>
+        <translation>This library is read-only.</translation>
+    </message>
+    <message>
+        <source>Wait for the current operation to finish.</source>
+        <translation>Wait for the current operation to finish.</translation>
+    </message>
+    <message>
+        <source>Another operation is working on one of these assets.</source>
+        <translation>Another operation is working on one of these assets.</translation>
+    </message>
+    <message>
+        <source>Retry changes on 1 asset?</source>
+        <translation>Retry changes on 1 asset?</translation>
+    </message>
+    <message>
+        <source>Retry changes on %1 assets?</source>
+        <translation>Retry changes on %1 assets?</translation>
+    </message>
+    <message>
+        <source>Write and Retry</source>
+        <translation>Write and Retry</translation>
+    </message>
+    <message>
+        <source>Field “%1” was removed from the library.</source>
+        <translation>Field “%1” was removed from the library.</translation>
+    </message>
+    <message>
+        <source>The definition of “%1” has changed.</source>
+        <translation>The definition of “%1” has changed.</translation>
+    </message>
+    <message>
+        <source>No bulk changes were applied. Review the fields in the catalog.</source>
+        <translation>No bulk changes were applied. Review the fields in the catalog.</translation>
+    </message>
 </context>
 <context>
     <name>Catalog</name>
@@ -3309,6 +3401,10 @@ Ended %1</translation>
     <message>
         <source>Remove from History…</source>
         <translation>Remove from History…</translation>
+    </message>
+    <message>
+        <source>Retried in a later job.</source>
+        <translation>Retried in a later job.</translation>
     </message>
 </context>
 <context>
@@ -7259,6 +7355,16 @@ OS: %3</translation>
         <source>Skipped because the asset has unwritten changes.</source>
         <comment>am.metadata.unwritten_changes</comment>
         <translation>Skipped because the asset has unwritten changes.</translation>
+    </message>
+    <message>
+        <source>The custom field definition has changed since the original edit. No changes were applied.</source>
+        <comment>am.bulk.field_changed</comment>
+        <translation>The custom field definition has changed since the original edit. No changes were applied.</translation>
+    </message>
+    <message>
+        <source>The custom field was removed from the library. No changes were applied.</source>
+        <comment>am.bulk.field_removed</comment>
+        <translation>The custom field was removed from the library. No changes were applied.</translation>
     </message>
     <message>
         <source>The requested object or value could not be found.</source>

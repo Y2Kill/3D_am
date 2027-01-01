@@ -21,6 +21,9 @@ struct WindowBulk {
   std::optional<std::vector<std::string>> owners{};
   std::optional<metadata::Request> link{};
   std::optional<size_t> keptInTrash{};
+  std::string retry_of{};
+  metadata::Json frozen{};
+  bool missing_definition = false;
 };
 struct WindowPlan {
   metadata::Json rows;
@@ -28,6 +31,7 @@ struct WindowPlan {
   std::int64_t generation = 0;
 };
 struct BulkResult {
+  std::vector<std::string> jobs;
   metadata::Json rows = metadata::Json::array();
   std::vector<std::string> remaining;
   // The state of the first unfinished field, and its error.
@@ -55,6 +59,8 @@ class BulkTargets {
   std::map<std::string, std::set<std::string>> pending_;
 };
 using Prepared = std::function<void(BulkTargets)>;
+// The caller supplies only parts not yet superseded in the current history.
+Result<WindowBulk> retry_bulk(const std::vector<const contracts::JobRecord*>&, const std::string& library);
 Result<WindowBulk> inspect_trash(const std::filesystem::path&, const std::string& library,
                                  const std::vector<std::string>& ids);
 Result<WindowBulk> pending_bulk(const std::filesystem::path&, const std::string& library);

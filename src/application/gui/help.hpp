@@ -109,6 +109,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"suggestions", "gui/details.md#suggestions"},
     {"bulkEdit", "gui/bulk-edit.md#bulk-edit"},
     {"bulkProgress", "gui/bulk-edit.md#progress-and-results"},
+    {"bulkRetryQuestion", "gui/jobs.md#retry-a-bulk-edit"},
     {"trashConfirm", "gui/trash.md#delete-permanently"},
     {"section-missing", "gui/details.md#not-filled-in"},
     {"editorDiscardQuestion", "gui/details.md#write-or-discard"},

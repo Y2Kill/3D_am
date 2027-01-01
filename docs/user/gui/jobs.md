@@ -57,13 +57,23 @@ To leave a job unchanged at the cancellation prompt, choose **Keep Running**, **
 
 **More → Move Up** and **Move Down** reorder queued or paused top-level jobs of the same priority. **Pause** stops at a safe point. Use **Resume** when ready. A paused backup restarts copying from a new snapshot. **Try Now** retries a resource wait. Resolve the cause of a failure before choosing **Retry**.
 
-**Cancel** stops remaining work. Completed imports, changes and permanent deletions stay in effect. **Select in Catalog** helps you locate Assets with errors. If a bulk edit finished with errors, review those Assets and apply the necessary changes to them. **Retry Failed** appears only for jobs that can be retried.
+**Cancel** stops remaining work. Completed imports, changes and permanent deletions stay in effect. **Select in Catalog** helps you locate Assets with errors.
 
 Choose **Library → Verify** for a quick check including Trash. After completion, **Show Result** opens the current list of damaged, missing or unsupported Assets. You can save changes, edit tags or run a bulk edit while Verify continues. Each Asset counts once, in the state Verify found when it checked that Asset. If you permanently delete an Asset before Verify checks it, the total decreases. For imports and edits, **Show Result** selects the affected Assets. For exports and backups it opens the destination folder.
 
 Use **More → Technical Details…** and **Copy** to inspect the job ID, type and stored data. Review paths and other private information before sharing it.
 
 If another process owns the library, jobs update periodically and controls are disabled. Safe mode and read-only libraries also let you inspect jobs without starting the queue.
+
+## Retry a bulk edit
+
+After fixing the cause, select a completed [bulk edit](bulk-edit.md#progress-and-results) and choose **Retry Failed**. Select the group to retry all its eligible parts or expand it and select one field. Each part retries only its own unsuccessful changes. Check the actions and Asset counts before confirming. Replacing or clearing a field can overwrite newer edits. **Cancel** is the default.
+
+Moving to Trash follows your confirmation setting. Permanent deletion always asks again with the current count and size. For a job that stopped before finishing, use the available **Retry** or **Resume** command to continue from its checkpoint.
+
+The retry appears as a new job. Look there for any remaining problems. The original stays in **History** with **Retried in a later job.** Removing the retry from history makes the corresponding original changes eligible again.
+
+If another operation is using a target Asset, wait for it to finish. If the Library is read-only, open it for writing first. For a command-line job, or when an older job lacks the field definition or tag selection needed for a safe retry, use **Select in Catalog** and review the edit again.
 
 ## Close and continue
 

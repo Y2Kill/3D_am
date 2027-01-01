@@ -1,6 +1,8 @@
 #include "window_rules.hpp"
 
 #include "job_center.hpp"
+#include "bulk_controller.hpp"
+#include "draft_queue.hpp"
 #include "am/services/axis_jobs.hpp"
 #include "file_actions.hpp"
 #include "separate_window.hpp"
@@ -562,15 +564,40 @@ QStringList JobCenter::family(const QString& id) const {
   list.prepend(id);
   return list;
 }
+QStringList JobCenter::retryState(const QStringList& parts) const {
+  QStringList state{window->libraryId};
+  for (const auto& id : parts)
+    if (auto it = rows.entries.constFind(id); it != rows.entries.cend())
+      state << id + "/" + QString::number(int(it->job.state)) + (retried.contains(id) ? "/retried" : "");
+  return state;
+}
+app::WindowBulk JobCenter::retryFor(const QStringList& parts) const {
+  std::vector<const am::contracts::JobRecord*> records;
+  for (const auto& id : parts) {
+    auto it = rows.entries.constFind(id);
+    if (it == rows.entries.cend() || !job_terminal(it->job.state)) return {};
+    if (it->job.state == State::succeeded && !it->errors.empty() && !retried.contains(id))
+      records.push_back(&it->job);
+  }
+  if (records.empty()) return {};
+  auto plan = app::retry_bulk(records, window->libraryId.toStdString());
+  return plan ? std::move(*plan) : app::WindowBulk{};
+}
 void JobCenter::refreshRows() {
   children.clear();
   groups.clear();
+  retried.clear();
   for (const auto& id : rows.order) {
     auto& row = rows.entries[id];
+    if (row.job.type == "metadata.bulk" && row.params["window_library"].toString() == window->libraryId) {
+      const auto original = row.params["window_retry_of"].toString();
+      if (!original.isEmpty()) retried.insert(original);
+    }
     if (row.job.parent_id) children[text(*row.job.parent_id)].append(id);
     if (!row.group.isEmpty()) groups["@" + row.group].append(id);
   }
   updateDock();
+  window->bulk->refreshRetry();
   emit recordsChanged();
   emit activityChanged();
   if (isVisible())
@@ -589,6 +616,7 @@ QString JobCenter::title(const QString& id) const {
       const auto& row = rows.entries.constFind(part).value();
       fields << row.title;
       for (const auto& item : row.params["items"].toArray()) ids.insert(item.toObject()["asset_id"].toString());
+      for (const auto& item : row.params["window_skipped"].toArray()) ids.insert(item.toString());
     }
     fields.removeDuplicates();
     if (fields.size() == 1) {
@@ -608,7 +636,7 @@ QString JobCenter::title(const QString& id) const {
     if (n) return n == 1 ? tr("Export 1 asset") : tr("Export %1 assets").arg(n);
   }
   if (row.job.type == "metadata.bulk" && row.group.isEmpty()) {
-    n = row.params["items"].toArray().size();
+    n = row.params["items"].toArray().size() + row.params["window_skipped"].toArray().size();
     if (row.params["action"] == "trash") return tr("Move to Trash");
     if (row.params["action"] == "restore") return tr("Restore");
     if (row.params["action"] == "purge") return tr("Delete Permanently");
@@ -661,7 +689,9 @@ QString JobCenter::stateText(const QString& id) const {
   if (row.job.type == "metadata.bulk") {
     QSet<QString> changed, same, failed;
     for (const auto& part : family(id)) {
-      const auto& result = rows.entries.constFind(part)->result;
+      const auto& field = rows.entries.constFind(part).value();
+      failed.unite(field.errors);
+      const auto& result = field.result;
       const auto output = result.contains("checkpoint") ? result["checkpoint"].toObject() : result;
       for (auto value : output["rows"].toArray()) {
         const auto asset = value.toObject();
@@ -778,7 +808,8 @@ void JobCenter::fill(QString select) {
       if (seen.contains(id)) continue;
       seen.insert(id);
     }
-    bool active = !job_finished(r.job.state), ask = r.job.state == State::needs_decision, attention = r.attention;
+    bool active = !job_finished(r.job.state), ask = r.job.state == State::needs_decision;
+    bool attention = r.attention && !retried.contains(key);
     bool found = needle.isEmpty() || r.title.contains(needle, Qt::CaseInsensitive) ||
                  r.source.contains(needle, Qt::CaseInsensitive);
     if (!found && (id != key || r.job.type == "import.run" || r.job.type == "export.run" || r.job.type == "metadata.bulk"))
@@ -789,7 +820,7 @@ void JobCenter::fill(QString select) {
       const auto& row = rows.entries.constFind(part).value();
       active |= !job_finished(row.job.state);
       ask |= row.job.state == State::needs_decision;
-      attention |= row.attention;
+      attention |= row.attention && !retried.contains(text(row.job.job_id));
       if (!found) found = row.title.contains(needle, Qt::CaseInsensitive) || row.source.contains(needle, Qt::CaseInsensitive);
     }
     if (!found) continue;
@@ -962,6 +993,8 @@ void JobCenter::describe() {
   auto* footer = new ButtonRows;
   auto* frame = new QFrame;
   frame->setFrameShape(QFrame::StyledPanel);
+  // Spare height goes below the actions, not between the lines.
+  frame->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   auto* info = new QVBoxLayout(frame);
   rules::applySpacing(info, rules::gap);
   auto* fixes = new ButtonRows;
@@ -1007,6 +1040,7 @@ void JobCenter::describe() {
     }
     layout->addWidget(footer);
     footer->setVisible(!footer->empty());
+    layout->addStretch(1);
   };
   auto button = [&](QString name, QString caption, auto handler, bool mutate = true) {
     auto* b = new QPushButton(caption);
@@ -1138,12 +1172,17 @@ void JobCenter::describe() {
     QStringList errors;
     for (const auto& k : family(key)) {
       const auto& part = rows.entries.constFind(k).value();
+      if (retried.contains(k))
+        line(body, (groups.contains(key) ? part.title + " · " : QString{}) + tr("Retried in a later job."));
+      for (const auto& value : part.params["window_skipped"].toArray())
+        errors << rows.assets.display(value.toString()) + " · " + part.title + " · " +
+                  guiMessage("am.metadata.unwritten_changes");
       if (k != id) for (const auto& warning : part.warnings) line(body, part.title + " · " + warning);
       const auto result = part.result.contains("checkpoint") ? part.result["checkpoint"].toObject() : part.result;
       for (auto value : result["rows"].toArray()) {
         const auto entry = value.toObject();
         const auto asset = entry["asset_id"].toString();
-        if (!part.errors.contains(asset)) continue;
+        if (!part.errors.contains(asset) || entry["outcome"] == "changed" || entry["outcome"] == "no_op") continue;
         const auto problem = entry["error"].toObject()["message_id"].toString(entry["message_id"].toString());
         auto message = rows.assets.display(asset) + " · " + part.title;
         if (!problem.isEmpty()) message += " · " + guiMessage(problem.toStdString());
@@ -1195,6 +1234,23 @@ void JobCenter::describe() {
     if (!neighbour(id, 1).isEmpty()) addOption("down", tr("Move Down"), [this, id] { control(id, "down"); });
   }
   if (allowed("result") && !(j.type == "library.backup" && j.state == State::failed)) button("result", tr("Show Result"), [this, key] { result(key, false); }, false);
+  if (j.type == "metadata.bulk" && trouble) {
+    const auto sources = family(key);
+    auto request = retryFor(sources);
+    if (!request.retry_of.empty()) {
+      auto* b = button("retryBulk", tr("Retry Failed"), [this, sources] { window->bulk->retry(sources, true); });
+      auto refresh = [this, b, request = std::move(request)] {
+        const auto why = pending ? tr("A job command is in progress.") : window->bulk->retryReason(request);
+        b->setEnabled(why.isEmpty());
+        b->setToolTip(why);
+      };
+      connect(window->bulk, &BulkController::activityChanged, b, refresh);
+      connect(window->bulk, &BulkController::finished, b, refresh);
+      connect(window->drafts, &DraftQueue::progress, b, refresh);
+      connect(this, &JobCenter::activityChanged, b, refresh);
+      refresh();
+    }
+  }
   if (!row.errors.empty() || !failed.empty() || std::ranges::any_of(parts, [this](const auto& k) { return !rows.entries[k].errors.empty(); }))
     button("select", tr("Select in Catalog"), [this, key] { result(key, true); }, false);
   addOption("technical", tr("Technical Details…"), [this, id] { technical(id); }, false);

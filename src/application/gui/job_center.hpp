@@ -7,6 +7,7 @@
 #include <QTimer>
 
 #include "job_updates.hpp"
+#include "am/application/window_bulk.hpp"
 #include "am/storage/library/backup.hpp"
 #include "session.hpp"
 
@@ -118,6 +119,10 @@ class JobCenter final : public QDialog {
 
  private:
   friend class FileActions;
+  friend class BulkController;
+  QSet<QString> retried;
+  app::WindowBulk retryFor(const QStringList&) const;
+  QStringList retryState(const QStringList&) const;
   friend class WorkingCopies;
   friend class ImportReview;
   friend class BackupDialog;

@@ -112,9 +112,107 @@ namespace {
 void restrict_owners(WindowBulk& request) {
   if (!request.owners) return;
   const auto& owners = *request.owners;  // Sorted by the catalog reader.
-  std::erase_if(request.ids, [&](const auto& id) {
+  auto outside = [&](const auto& id) {
     return !std::binary_search(owners.begin(), owners.end(), id);
-  });
+  };
+  std::erase_if(request.ids, outside);
+  std::erase_if(request.skipped, outside);
+}
+std::set<std::string> field_ids(const Json& data) {
+  std::set<std::string> fields;
+  const auto action = data.at("action").get<std::string>();
+  if (action.starts_with("field.")) fields.insert(data.at("args").at("field").get<std::string>());
+  if (action == "suggestion.confirm" || action == "suggestion.reject")
+    for (const auto& item : data.at("items"))
+      for (const auto& suggestion : item.at("selected")) {
+        auto target = Json::parse(suggestion.value("target_json", ""), nullptr, false);
+        if (target.is_object() && target.value("kind", "") == "custom")
+          fields.insert(target.at("field_id").get<std::string>());
+      }
+  return fields;
+}
+Json definitions(const Json& data) {
+  auto saved = data.value("window_definitions", Json::object());
+  if (data.at("action") == "field.propagate") {
+    const auto& args = data.at("args");
+    saved[args.at("field").get<std::string>()] = args.at("definition");
+  }
+  return saved;
+}
+void check_fields(catalog::Catalog& cat, Json& data, bool retry, std::optional<Json>& registry) {
+  const auto fields = field_ids(data);
+  if (fields.empty()) return;
+  if (!registry) {
+    auto result = take(metadata::Service(cat).execute({"field", "list", {}, Json::object(), {}, {}}));
+    registry = Json::object();
+    for (const auto& def : result.at("items")) (*registry)[def.at("id").get<std::string>()] = def;
+  }
+  const auto saved = definitions(data);
+  Json snapshot = Json::object();
+  for (const auto& field : fields) {
+    auto current = registry->value(field, Json(nullptr));
+    if (!current.is_null()) snapshot[field] = current;
+    if (!retry) continue;
+    auto original = saved.at(field);
+    const auto name = original.value("name", field);
+    if (current.is_null())
+      throw Error::make(Errc::conflict, "Field removed", name).id("am.bulk.field_removed");
+    if (data.at("action") != "field.propagate")
+      for (auto key : {"name", "schema_revision"}) {
+        original.erase(key);
+        current.erase(key);
+      }
+    if (nlohmann::json(original) != nlohmann::json(current))
+      throw Error::make(Errc::conflict, "Definition changed", name).id("am.bulk.field_changed");
+  }
+  data["window_definitions"] = std::move(snapshot);
+}
+
+WindowBulk failed_part(const contracts::JobRecord& job, const std::string& library) {
+  require(job.type == "metadata.bulk" && job.state == JobState::succeeded);
+  auto data = Json::parse(job.params_json);
+  require(data.value("window_library", "") == library && !library.empty());
+  WindowBulk part;
+  part.action = data.at("action").get<std::string>();
+  part.args = data.at("args");
+  part.retry_of = job.job_id;
+  const bool suggestions = part.action.starts_with("suggestion.");
+  std::map<std::string, std::set<std::int64_t>> failed;
+  auto result = Json::parse(job.result_json.value_or("{}"));
+  for (const auto& row : result.at("rows")) {
+    const auto& outcome = row.at("outcome");
+    if (outcome == "failed" || outcome == "conflict" || outcome == "skipped")
+      failed[row.at("asset_id").get<std::string>()].insert(
+          suggestions ? row.at("suggestion_id").get<std::int64_t>() : 0);
+  }
+  auto& items = data.at("items");
+  Json selected = Json::array();
+  for (auto& item : items) {
+    auto id = item.at("asset_id").get<std::string>();
+    auto found = failed.find(id);
+    if (found == failed.end()) continue;
+    if (suggestions) {
+      Json subset = Json::array();
+      for (auto& s : item.at("selected"))
+        if (found->second.contains(s.at("id").get<std::int64_t>())) subset.push_back(std::move(s));
+      if (subset.empty()) continue;
+      item["selected"] = std::move(subset);
+    }
+    selected.push_back(std::move(item));
+  }
+  // Older tag replacements copied the union of skipped owners to every part.
+  if (!suggestions && (part.action != "tag.replace" || !part.args.contains("to") ||
+                       !part.args.value("by_key", false) || data.contains("window_order")))
+    for (const auto& id : data.at("window_skipped")) selected.push_back({{"asset_id", id}});
+  items = std::move(selected);
+  part.owners.emplace();
+  for (const auto& item : items) part.owners->push_back(item.at("asset_id").get<std::string>());
+  std::sort(part.owners->begin(), part.owners->end());
+  const auto saved = definitions(data);
+  for (const auto& id : field_ids(data))
+    if (!saved.contains(id)) part.missing_definition = true;
+  part.frozen = std::move(data);
+  return part;
 }
 Json parameters(WindowBulk& request) {
   if (request.action.starts_with("tag.") && (request.action != "tag.replace" || request.args.contains("to")))
@@ -144,6 +242,31 @@ void merge(std::map<std::string, Json>& rows, Json row) {
     }
 }
 }  // namespace
+
+Result<WindowBulk> retry_bulk(const std::vector<const contracts::JobRecord*>& records, const std::string& library) {
+  return guarded<WindowBulk>([&] {
+    std::vector<WindowBulk> parts;
+    std::set<std::string> ids;
+    for (const auto* job : records) {
+      auto part = failed_part(*job, library);
+      if (part.owners->empty()) continue;
+      ids.insert(part.owners->begin(), part.owners->end());
+      if (!part.frozen.contains("window_order")) part.frozen["window_order"] = job->position;
+      parts.push_back(std::move(part));
+    }
+    if (parts.empty()) return WindowBulk{};
+    std::stable_sort(parts.begin(), parts.end(), [](const auto& a, const auto& b) {
+      return a.frozen.at("window_order") < b.frozen.at("window_order");
+    });
+    auto request = std::move(parts.front());
+    request.ids.assign(ids.begin(), ids.end());
+    for (size_t i = 1; i < parts.size(); ++i) {
+      request.missing_definition |= parts[i].missing_definition;
+      request.additional.push_back(std::move(parts[i]));
+    }
+    return request;
+  });
+}
 
 Result<WindowPlan> review_bulk(const fs::path& root, const std::string& library, WindowBulk request,
                                std::stop_token stop) {
@@ -283,18 +406,49 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
       // changes nothing, and a restart finds the fields that are still waiting.
       std::vector<contracts::JobSpec> specs;
       const auto group = Uuid::v4().to_string();
+      std::optional<Json> registry;
+      std::set<std::string> linked;
+      if (!parts.front().retry_of.empty()) {
+        for (const auto& row : take(owner.store().list())) {
+          if (row.type != "metadata.bulk") continue;
+          auto params = Json::parse(row.params_json, nullptr, false);
+          if (params.is_object() && params.value("window_library", "") == library)
+            linked.insert(params.value("window_retry_of", ""));
+        }
+      }
       for (auto& part : parts) {
         part.ids = selection;
+        part.skipped = skipped;
         restrict_owners(part);
-        auto spec = take(metadata::prepare_bulk(cat, parameters(part)));
-        auto data = Json::parse(spec.params_json);
+        contracts::JobSpec spec;
+        Json data;
+        if (part.retry_of.empty()) {
+          spec = take(metadata::prepare_bulk(cat, parameters(part)));
+          data = Json::parse(spec.params_json);
+        } else {
+          require(linked.insert(part.retry_of).second);
+          auto source = failed_part(record(part.retry_of), library);
+          require(!source.missing_definition && source.owners == part.owners && source.action == part.action);
+          spec.type = "metadata.bulk";
+          data = std::move(source.frozen);
+          data.erase("window_group");
+          data["window_retry_of"] = part.retry_of;
+          std::set<std::string> allowed(part.ids.begin(), part.ids.end());
+          auto& items = data.at("items");
+          items.erase(std::remove_if(items.begin(), items.end(), [&](const Json& item) {
+            return !allowed.contains(item.at("asset_id").get<std::string>());
+          }), items.end());
+        }
+        check_fields(cat, data, !part.retry_of.empty(), registry);
         // Private job parameters survive a restart. Public result rows stay unchanged.
         data["window_library"] = library;
-        data["window_skipped"] = skipped;
+        data["window_skipped"] = part.skipped;
+        data["window_order"] = specs.size();
         if (parts.size() > 1) data["window_group"] = group;
         spec.params_json = data.dump();
         spec.job_id = ids[specs.size()];
         spec.priority = jobs::interactive_priority;
+        if (auto valid = metadata::validate_bulk(spec); !valid) throw valid.error();
         specs.push_back(std::move(spec));
       }
       if (link && !stop.stop_requested() && !cancel.stop_requested())
@@ -331,9 +485,11 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
     }
     BulkResult result;
     std::map<std::string, Json> rows;
+    std::set<std::string> changed;
     std::set<std::string> remaining;
     for (const auto& part : parts) {
       auto job = record(part.job);
+      result.jobs.push_back(part.job);
       // Shutdown preserves a resumable checkpoint. Explicit Cancel makes it terminal.
       if (cancel.stop_requested() && !contracts::job_terminal(job.state)) {
         // A failed job can only be queued again, and a queued one cancelled.
@@ -351,13 +507,21 @@ Result<BulkResult> execute(JobService& owner, const std::string& library, Window
       auto lines = checkpoint(job).value("rows", Json::array());
       for (auto& row : lines) {
         // One suggestion action reports several rows for an asset.
-        if (parts.size() > 1) merge(rows, std::move(row));
-        else result.rows.push_back(std::move(row));
+        if (parts.size() > 1) {
+          if (row.at("outcome") == "changed") changed.insert(row.at("asset_id").get<std::string>());
+          merge(rows, std::move(row));
+        } else result.rows.push_back(std::move(row));
       }
       auto left = unpack(job, Json::parse(job.params_json)).ids;
       remaining.insert(left.begin(), left.end());
     }
-    for (auto& [_, row] : rows) result.rows.push_back(std::move(row));
+    for (auto& [id, row] : rows) {
+      // The merged row names the failure. Keep the success for the window's
+      // distinct-asset count as well, without changing the stored results.
+      if (changed.contains(id) && row.at("outcome") != "changed")
+        result.rows.push_back({{"asset_id", id}, {"outcome", "changed"}});
+      result.rows.push_back(std::move(row));
+    }
     result.remaining.assign(remaining.begin(), remaining.end());
     for (const auto& id : skipped)
       result.rows.push_back({{"asset_id", id}, {"outcome", "skipped"}, {"message_id", "am.metadata.unwritten_changes"}});

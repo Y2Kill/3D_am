@@ -6,6 +6,7 @@ bulkProgress	bulk_controller.cpp dialog->setWindowTitle(tr("Bulk Edit"));
 bulkProgress	bulk_controller.cpp dialog->setWindowTitle(current.action == "trash" ? tr("Move to Trash") :
 bulkPlan	bulk_controller.cpp auto* review = new QDialog(window);
 bulkPlan	bulk_controller.cpp review->setWindowTitle(tr("Review Changes"));
+bulkRetryQuestion	bulk_controller.cpp rules::Question question(window->jobsWindow, "bulkRetryQuestion", tr("Retry Failed"),
 context-cards	catalog.cpp v->setContextMenuPolicy(Qt::CustomContextMenu);
 context-columns	catalog.cpp h->setContextMenuPolicy(Qt::CustomContextMenu);
 context-table	catalog.cpp empty->setContextMenuPolicy(Qt::CustomContextMenu);

@@ -8,6 +8,7 @@
 #include "window.hpp"
 #include "catalog.hpp"
 #include "draft_queue.hpp"
+#include "file_actions.hpp"
 #include "inspector.hpp"
 #include "search.hpp"
 #include "am/application/asset_service.hpp"
@@ -130,6 +131,60 @@ void addEntry(QListWidget* list, const AssetNames& names, const QString& id, con
 bool flushFirst(const app::WindowBulk& r) {
   return r.job.empty() && r.action != "purge" && r.action != "restore";
 }
+QString retryDescription(const app::WindowBulk& part) {
+  const auto& a = part.action;
+  const auto& args = part.args;
+  const auto field = args.value("field", "");
+  auto name = text(field);
+  if (a.starts_with("field.")) {
+    const auto defs = part.frozen.value("window_definitions", Json::object());
+    name = text(defs.value(field, args.value("definition", Json::object())).value("name", field));
+  }
+  if (a.starts_with("tag.")) name = BulkController::tr("Tags");
+  if (a.starts_with("category.")) name = BulkController::tr("Categories");
+  if (!name.isEmpty() && !a.starts_with("field.")) name = (name.left(1).toUpper() + name.mid(1)).replace('_', ' ');
+  auto value = [&](const char* key) {
+    return displayValue(args.value(key, Json(nullptr)), a.starts_with("category.") ? " / " : ", ");
+  };
+  QString change;
+  bool replaces = false;
+  if (a.starts_with("suggestion.")) {
+    change = describeValue({{"action", a}}, {});
+    if (a == "suggestion.confirm")
+      for (const auto& item : part.frozen.at("items"))
+        for (const auto& entry : item.at("selected")) {
+          auto target = Json::parse(entry.value("target_json", ""), nullptr, false);
+          if (!target.is_object()) continue;
+          const auto key = target.value("field", "");
+          replaces |= key != "tags" && key != "authors" && key != "links" && key != "categories";
+        }
+  } else if (a == "restore") change = BulkController::tr("Restore from Trash");
+  else if (a == "field.propagate") {
+    change = BulkController::tr("Update the embedded definition of “%1”").arg(name);
+    replaces = true;
+  } else if (a.ends_with(".clear")) change = BulkController::tr("Clear “%1”, including newer values").arg(name);
+  else if (args.contains("confirm")) change = BulkController::tr("Confirm source · %1").arg(value("confirm"));
+  else if (a.ends_with(".add") || args.contains("add"))
+    change = BulkController::tr("%1 · Add “%2”").arg(name, value(args.contains("add") ? "add" : "value"));
+  else if (a.ends_with(".remove") || args.contains("remove"))
+    change = BulkController::tr("%1 · Remove “%2”").arg(name, value(args.contains("remove") ? "remove" : "value"));
+  else if (args.contains("to") || args.contains("branch_to"))
+    change = BulkController::tr("%1 · Replace matching “%2” with “%3”")
+        .arg(name, value("value"), value(args.contains("to") ? "to" : "branch_to"));
+  else {
+    auto next = value("value");
+    if (args.contains("unit")) next += " " + value("unit");
+    change = a.ends_with(".replace") && args.at("value").empty()
+                 ? BulkController::tr("Clear “%1”, including newer values").arg(name)
+                 : BulkController::tr("Set “%1” to “%2”").arg(name, next);
+    replaces = !a.ends_with(".replace") || !args.at("value").empty();
+  }
+  const auto n = part.owners->size();
+  change = n == 1 ? BulkController::tr("%1 · 1 asset").arg(change)
+                  : BulkController::tr("%1 · %2 assets").arg(change, QString::number(n));
+  if (replaces) change += "\n" + BulkController::tr("This replaces newer values for the affected fields.");
+  return change;
+}
 }  // namespace
 
 int renderBulkPlan(QTableWidget* table, QLabel* totals, const AssetNames& names, const Json& rows,
@@ -219,6 +274,13 @@ BulkController::BulkController(MainWindow* w) : QObject(w), window(w), drafts(w-
   rules::applySpacing(layout);
   auto* buttons = new QHBoxLayout;
   layout->addLayout(buttons);
+  retryButton = new QPushButton(tr("Retry Failed"));
+  retryButton->setObjectName("bulkRetryFailed");
+  retryButton->setAccessibleName(retryButton->text());
+  retryButton->setAutoDefault(false);
+  buttons->addWidget(retryButton);
+  retryButton->hide();
+  connect(retryButton, &QPushButton::clicked, this, [this] { retry(resultJobs, false); });
   selectButton = new QPushButton(tr("Select These"));
   selectButton->setObjectName("selectFailures");
   buttons->addWidget(selectButton);
@@ -261,6 +323,7 @@ BulkController::BulkController(MainWindow* w) : QObject(w), window(w), drafts(w-
     begin(std::move(r));
   });
   connect(drafts, &DraftQueue::progress, this, &BulkController::launch, Qt::QueuedConnection);
+  connect(drafts, &DraftQueue::progress, this, &BulkController::refreshRetry, Qt::QueuedConnection);
 }
 
 BulkController::~BulkController() {
@@ -269,6 +332,9 @@ BulkController::~BulkController() {
 }
 
 void BulkController::reset() {
+  resultJobs.clear();
+  resultState.clear();
+  retryButton->hide();
   dialog->hide();
   for (auto* b : {undoButton, showButton}) b->hide();
   trashStatus->hide();
@@ -344,6 +410,43 @@ int BulkController::dirtyCount(const app::WindowBulk& r) const {
       [&](const auto& id) { return drafts->entries.contains(text(id)); }));
 }
 
+QString BulkController::retryReason(const app::WindowBulk& request) const {
+  auto* center = window->jobsWindow;
+  if (request.missing_definition) return tr("This job has no saved field definition. Review the assets in the catalog.");
+  if (!center->writable()) return center->blocked.isEmpty() ? tr("This library is read-only.") : center->blocked;
+  if (!drafts->editable() || busy() || center->pending || window->finishing)
+    return tr("Wait for the current operation to finish.");
+  for (const auto& id : request.ids)
+    if (drafts->bulkPending(id) || drafts->reviewing(text(id)) || window->fileActions->busy(text(id)))
+      return tr("Another operation is working on one of these assets.");
+  return {};
+}
+
+void BulkController::refreshRetry() {
+  if (resultJobs.empty()) return;
+  // Parsing the original jobs is slow for large selections. Repeat it only
+  // after a part appears in the history or is retried.
+  const auto state = window->jobsWindow->retryState(resultJobs);
+  if (state != resultState) {
+    resultState = state;
+    resultRetry = window->jobsWindow->retryFor(resultJobs);
+  }
+  const auto& request = resultRetry;
+  retryButton->setVisible(!request.retry_of.empty());
+  if (request.retry_of.empty()) return;
+  const auto reason = retryReason(request);
+  retryButton->setEnabled(reason.isEmpty());
+  retryButton->setToolTip(reason);
+}
+
+void BulkController::retry(QStringList jobs, bool fromCenter) {
+  auto request = window->jobsWindow->retryFor(jobs);
+  if (request.retry_of.empty() || !retryReason(request).isEmpty()) return;
+  if (!window->catalog->inspector->flushInputs()) return;
+  if (request.action == "purge") return inspect(std::move(request));
+  begin(std::move(request), {}, {}, fromCenter);
+}
+
 void BulkController::inspect(app::WindowBulk request) {
   if (busy()) return;
   inspecting = true;
@@ -358,10 +461,9 @@ void BulkController::inspect(app::WindowBulk request) {
       auto r = std::move(*contents);
       if (r.ids.empty()) { window->statusBar()->showMessage(tr("Trash is empty.")); return; }
       auto title = request.ids.empty() ? tr("Empty Trash") : tr("Delete Permanently");
-      if (!request.job.empty()) {
-        r.job = request.job;
-        r.skipped = request.skipped;
-        r.ids = request.ids;
+      if (!request.retry_of.empty() || !request.job.empty()) {
+        request.bytes = r.bytes;
+        r = std::move(request);
       }
       const auto bytes = dataSizeText(double(r.bytes)) + ", " + QLocale().toString(static_cast<qulonglong>(r.bytes));
       QStringList notes;
@@ -382,12 +484,14 @@ void BulkController::edit(app::WindowBulk original, std::function<bool(app::Wind
   begin(original, {}, [this, original, form](bool) { edit(original, form); });
 }
 
-void BulkController::begin(app::WindowBulk request, std::function<void()> accepted, Return resume) {
+void BulkController::begin(app::WindowBulk request, std::function<void()> accepted, Return resume, bool fromCenter) {
   if (busy() || window->finishing || !drafts->editable()) return;
   const int dirty = flushFirst(request) && window->config.data.write_changes == "manual" ? dirtyCount(request) : 0;
   if (request.action == "trash" && request.job.empty() && window->config.data.ask_before_trash) {
     const int count = int(request.ids.size());
-    const auto title = window->catalog->model->row(window->catalog->selection->selectedRows().first().row()).title;
+    const auto title = request.retry_of.empty()
+        ? window->catalog->model->row(window->catalog->selection->selectedRows().first().row()).title
+        : window->jobsWindow->rows.assets.display(text(request.ids.front()));
     QStringList notes{count == 1 ? tr("You can restore it from Trash.") : tr("You can restore them from Trash.")};
     if (dirty) {
       notes << tr("Changes to %Ln assets will be written first.", nullptr, dirty)
@@ -397,7 +501,7 @@ void BulkController::begin(app::WindowBulk request, std::function<void()> accept
         count == 1 ? tr("Move “%1” to Trash?").arg(title.isEmpty() ? tr("Untitled asset") : title)
                    : tr("Move %Ln assets to Trash?", nullptr, count),
         notes, dirty ? tr("Write and Move to Trash") : tr("Move to Trash"), {},
-        dirty ? rules::Question::Cancel : rules::Question::Primary);
+        dirty || !request.retry_of.empty() ? rules::Question::Cancel : rules::Question::Primary);
     auto* skip = !window->options.safe && window->config.canSave(File::ui)
         ? question.addCheckBox(tr("Don't ask again")) : nullptr;
     if (!question.exec()) return;
@@ -405,16 +509,32 @@ void BulkController::begin(app::WindowBulk request, std::function<void()> accept
       window->config.data.ask_before_trash = false;
       window->save(File::ui);
     }
+  } else if (fromCenter && request.action != "trash") {
+    QStringList notes{retryDescription(request)};
+    for (const auto& part : request.additional) notes << retryDescription(part);
+    if (dirty)
+      notes << tr("Changes to %Ln assets will be written first.", nullptr, dirty)
+            << tr("Assets whose changes cannot be written will be skipped.");
+    rules::Question question(window->jobsWindow, "bulkRetryQuestion", tr("Retry Failed"),
+        request.ids.size() == 1 ? tr("Retry changes on 1 asset?") :
+                                  tr("Retry changes on %1 assets?").arg(request.ids.size()),
+        notes, dirty ? tr("Write and Retry") : tr("Retry Failed"));
+    if (!question.exec()) return;
   } else if (dirty) {
     if (!rules::ask(window, "bulkEdit", tr("Unwritten Changes"),
           tr("Write changes to %Ln selected assets before continuing?", nullptr, dirty),
           tr("Assets whose changes cannot be written will be skipped."), tr("Write and Continue"))) return;
   }
+  if (!request.retry_of.empty() && !retryReason(request).isEmpty()) return;
+  resultJobs.clear();
+  resultState.clear();
+  retryButton->hide();
   preparing = true;
   onAccept = std::move(accepted);
   returnToForm = std::move(resume);
   originalIds = request.ids;
   current = std::move(request);
+  emit activityChanged();
   if (current.action == "trash" || current.action == "restore" || current.action == "purge") {
     undo.clear();
     undoButton->hide();
@@ -461,7 +581,7 @@ void BulkController::launch() {
       return true;
     });
   }
-  if (current.job.empty() && current.action.find('.') != std::string::npos) {
+  if (current.retry_of.empty() && current.job.empty() && current.action.find('.') != std::string::npos) {
     if (stop.stop_requested()) {
       dialog->hide();
       showButton->hide();
@@ -558,6 +678,7 @@ void BulkController::showPlan() {
       startJob();
     } else {
       stop.request_stop();
+      emit activityChanged();
       window->refresh();
       if (answer == 2 || answer == 3) {
         auto request = current;
@@ -747,6 +868,8 @@ void BulkController::updateProgress(size_t n, size_t total, const QString& id) {
 }
 
 void BulkController::report(const app::BulkResult& result) {
+  if (result.state == "succeeded")
+    for (const auto& job : result.jobs) resultJobs.append(text(job));
   QSet<QString> unchanged;
   // A resumed job's checkpoint also includes earlier runs.
   const std::set<std::string> submitted(current.ids.begin(), current.ids.end());
@@ -820,7 +943,15 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   cancelButton->setEnabled(true);
   showButton->setText(tr("Show results"));
   if (result) report(*result);
-  else {
+  else if (result.error().message_id == "am.bulk.field_removed" ||
+           result.error().message_id == "am.bulk.field_changed") {
+    status->setText(result.error().message_id == "am.bulk.field_removed"
+        ? tr("Field “%1” was removed from the library.").arg(text(result.error().ctx.detail))
+        : tr("The definition of “%1” has changed.").arg(text(result.error().ctx.detail)));
+    summary->setText(tr("No bulk changes were applied. Review the fields in the catalog."));
+    summary->show();
+    dialog->show();
+  } else {
     status->setText(tr("Job failed") + " · " + problem(result.error().message_id));
     summary->setText(tr("The job stopped early. Some assets may not have been processed."));
     summary->show();
@@ -830,6 +961,7 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   dialog->layout()->activate();
   if (errors->isHidden()) rules::sizeToContents(*dialog);
   running = false;
+  refreshRetry();
   emit activityChanged();
   drafts->setBulk(false);
   drafts->reloadValues();

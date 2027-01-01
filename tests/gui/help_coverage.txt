@@ -19,6 +19,7 @@ bulk-edit|Review changes|bulk bulkPlan bulkProgress asset.bulk
 libraries|Libraries|settingsLibraries library.connect library.rename library.properties properties renameLibrary context-library disconnect asset.switch_edit asset.export
 import|Import|library.new file.import new import scanning context-sourceTree grouping context-contents Contents Suggestions Matches discard
 jobs|Job Center|jobs center technical clearHistory noFinished noMatches folderMissing context-jobTable context-jobs library.jobs library.verify view.jobs view.pending
+jobs|Retry a bulk edit|bulkRetryQuestion
 jobs|Remove from history|jobs.remove jobs.pause jobs.retry jobs.resume jobs.cancel jobCancel jobWarning
 jobs|Wait and close|wait closeJobs
 backup|Back Up Library|backup library.backup

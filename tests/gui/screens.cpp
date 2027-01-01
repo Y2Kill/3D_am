@@ -738,6 +738,8 @@ struct Tour {
            {"Title · Chair", "The supporting claim will be removed."}, "Replace");
     sample("stopRestore", "Stop and Close", "Stop the current restore operation at the next safe point?",
            {"Individual assets already restored will stay in the library."}, "Stop and Close", "Stay");
+    sample("bulkRetryQuestion", "Retry Failed", "Retry changes on 1 asset?",
+           {"Tags · Add “Workshop” · 1 asset"}, "Retry Failed");
     sample("jobWarning", "Remove from History", "Remove 3 jobs from history?",
            {"Saved files will stay in place.", "Running the same import plan again can create duplicate assets."}, "Remove");
     sample("jobCancel", "Cancel Job", "Cancel the remaining work for “Import assets”?",

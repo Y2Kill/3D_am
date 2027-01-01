@@ -746,6 +746,8 @@
 "am.metadata.invalid_value" = "The supplied value is invalid for this operation."
 "am.metadata.invalid_definition" = "The custom field definition is invalid."
 "am.metadata.unwritten_changes" = "Skipped because the asset has unwritten changes."
+"am.bulk.field_changed" = "The custom field definition has changed since the original edit. No changes were applied."
+"am.bulk.field_removed" = "The custom field was removed from the library. No changes were applied."
 "am.metadata.in_trash" = "Restore the asset from the trash before editing its metadata."
 "am.metadata.cover_missing" = "The selected cover file is no longer in the asset."
 "am.metadata.cover_not_image" = "Choose an image file for the cover."

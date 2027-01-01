@@ -607,6 +607,134 @@ class WindowEdit : public MetadataBulk {
     return n;
   }
 };
+TEST_F(WindowEdit, RetryOnlyFailedPartsAfterReopen) {
+  RecordProperty("req", "K-64|ADR-0054");
+  open();
+  auto request = edit();
+  request.additional.emplace_back().action = "tag.add";
+  request.additional.back().args = {{"value", "Three"}};
+  auto second = take(cat().create(repository::CreateRequest{})).change.ref;
+  auto third = take(cat().create(repository::CreateRequest{})).change.ref;
+  request.ids.clear();
+  request.skipped = {id, second.asset_id, third.asset_id};
+  request.owners = { {id} };
+  request.additional[0].owners = { {second.asset_id} };
+  request.additional[1].owners = { {third.asset_id} };
+  owner.reset();
+  auto before = take(start(request));
+  ASSERT_EQ(before.jobs.size(), 3u);
+  open();
+  auto records = take(owner->store().list());
+  ASSERT_EQ(records.size(), 3u);
+  auto retry = take(application::retry_bulk({&records[2], &records[0], &records[1]}, library));
+  EXPECT_EQ(retry.retry_of, before.jobs.front());
+  EXPECT_EQ(retry.ids.size(), 3u);
+  owner.reset();
+  std::stop_source stop;
+  auto paused = take(start(retry, stop.get_token(), {}, [&](auto, auto, auto) { stop.request_stop(); }));
+  EXPECT_FALSE(start(retry));
+  auto pending = take(application::pending_bulk(w.root, library));
+  ASSERT_FALSE(pending.job.empty());
+  EXPECT_EQ(take(start(pending)).state, "succeeded");
+  open();
+  for (size_t i = 0; i < 3; ++i) {
+    const auto record = take(owner->store().get(paused.jobs.at(i))).value();
+    auto data = Json::parse(record.params_json);
+    EXPECT_EQ(data.at("window_retry_of"), before.jobs[i]);
+    EXPECT_NE(data.at("window_group"), Json::parse(records[i].params_json).at("window_group"));
+    auto snap = take(repo().snapshot({library, request.skipped[i]}));
+    EXPECT_EQ(snap.revision(), 2u);
+    EXPECT_EQ(snap.manifest().known().at("asset").at("metadata").at("tags"),
+              Json::array({data.at("args").at("value")}));
+    take(owner->store().remove(record.job_id));
+  }
+  owner.reset();
+  EXPECT_EQ(take(start(retry)).state, "succeeded");
+}
+
+TEST_F(WindowEdit, RetrySkipsSuccessfulFieldAndLegacyOwnerGuesses) {
+  RecordProperty("req", "K-64|ADR-0044");
+  auto request = edit("tag.replace");
+  request.additional.front().args = {{"value", "Missing"}, {"to", "Two"}};
+  auto result = take(start(request));
+  ASSERT_EQ(result.rows.size(), 2u);
+  EXPECT_EQ(result.rows[0]["outcome"], "changed");
+  EXPECT_EQ(result.rows[1]["outcome"], "skipped");
+  open();
+  auto records = take(owner->store().list());
+  ASSERT_EQ(records.size(), 2u);
+  auto params = Json::parse(records[1].params_json);
+  params.erase("window_order");
+  params["window_skipped"] = {Uuid::v4().to_string()};
+  records[1].params_json = params.dump();
+  auto retry = take(application::retry_bulk({&records[0], &records[1]}, library));
+  EXPECT_EQ(retry.retry_of, records[1].job_id);
+  EXPECT_TRUE(retry.additional.empty());
+  EXPECT_EQ(retry.ids, std::vector<std::string>{id});
+  params.erase("window_library");
+  records[1].params_json = params.dump();
+  EXPECT_FALSE(application::retry_bulk({&records[1]}, library));
+}
+
+TEST_F(WindowEdit, RetryValidatesAllFieldsBeforeEnqueue) {
+  RecordProperty("req", "K-64|ADR-0044");
+  open();
+  Json def = {{"name", "Flag"}, {"scopes", {"asset"}}, {"type", "boolean"}};
+  std::string field = take(metadata::Service(cat()).execute({"field", "define", {}, {{"value", def}}, {}, {}}))["object"]["id"];
+  auto request = edit("field.set");
+  request.additional.front().args = {{"field", field}, {"value", true}};
+  request.skipped = {id};
+  request.ids.clear();
+  owner.reset();
+  take(start(request));
+  open();
+  auto records = take(owner->store().list());
+  ASSERT_EQ(records.size(), 2u);
+  auto retry = take(application::retry_bulk({&records.front(), &records.back()}, library));
+  EXPECT_FALSE(retry.missing_definition);
+  auto old = Json::parse(records.back().params_json);
+  old.erase("window_definitions");
+  records.back().params_json = old.dump();
+  EXPECT_TRUE(take(application::retry_bulk({&records.back()}, library)).missing_definition);
+  take(metadata::Service(cat()).execute({"field", "undefine", field, Json::object(), {}, {}}));
+  owner.reset();
+  const auto before = hash(w.zip());
+  auto result = start(retry);
+  ASSERT_FALSE(result);
+  EXPECT_EQ(result.error().message_id, "am.bulk.field_removed");
+  EXPECT_EQ(result.error().ctx.detail, "Flag");
+  EXPECT_EQ(hash(w.zip()), before);
+  EXPECT_EQ(jobs(), 2u);
+}
+
+TEST_F(WindowEdit, RetryPreservesFrozenSuggestions) {
+  RecordProperty("req", "K-63|K-64");
+  open();
+  suggest(1, standard("title"), "Original");
+  owner.reset();
+  auto request = edit();
+  request.additional.clear();
+  request.action = "suggestion.confirm";
+  request.args = Json::object();
+  auto failed = take(start(request, {}, {}, [&](auto, auto, auto) {
+    fs::rename(w.zip(), w.work / "held.zip");
+  }));
+  fs::create_directories(w.zip().parent_path());
+  fs::rename(w.work / "held.zip", w.zip());
+  open();
+  suggest(2, standard("description"), "Later");
+  auto source = take(owner->store().get(failed.jobs.at(0))).value();
+  auto retry = take(application::retry_bulk({&source}, library));
+  ASSERT_EQ(retry.ids.size(), 1u);
+  owner.reset();
+  auto result = take(start(retry));
+  ASSERT_EQ(result.rows.size(), 1u);
+  EXPECT_EQ(result.rows.front().at("suggestion_id"), 1);
+  open();
+  EXPECT_EQ(doc()["asset"]["metadata"]["title"], "Original");
+  EXPECT_FALSE(doc()["asset"]["metadata"].contains("description"));
+}
+
 TEST_F(WindowEdit, OneOwnerServesEveryField) {
   RecordProperty("req", "K-64|K-123");
   int fields = 0;
