@@ -1,3 +1,6 @@
+#include <QStyleOptionButton>
+#include <QRadioButton>
+#include <QProxyStyle>
 #include <QTableWidget>
 #ifdef _WIN32
 #include <share.h>
@@ -3108,6 +3111,31 @@ private slots:
         QVERIFY(matchesInk(icons::get(name).pixmap(16, 16, QIcon::Selected).toImage(), qApp->palette().highlightedText().color()));
       }
       QVERIFY(matchesInk(icons::command("help.guide").pixmap(16, 16).toImage(), colors.text().color()));
+      if (isDark()) {
+        // An empty box must be visible without its check mark, in windows and in menus.
+        QCheckBox box;
+        QRadioButton radio;
+        QMenu menu;
+        const auto outline = [&](QStyle::PrimitiveElement element, const QWidget* widget, bool enabled) {
+          QImage image(13, 13, QImage::Format_ARGB32_Premultiplied);
+          QStyleOptionButton option;
+          option.rect = image.rect();
+          option.palette = qApp->palette();
+          option.state = enabled ? QStyle::State_Enabled : QStyle::State_None;
+          image.fill(option.palette.window().color());
+          QPainter painter(&image);
+          QApplication::style()->drawPrimitive(element, &option, &painter, widget);
+          painter.end();
+          return contrastRatio(image.pixelColor(6, 0), option.palette.window().color());
+        };
+        for (auto element : {QStyle::PE_IndicatorCheckBox, QStyle::PE_IndicatorRadioButton}) {
+          const QWidget* control = element == QStyle::PE_IndicatorCheckBox ? static_cast<QWidget*>(&box) : &radio;
+          QVERIFY2(outline(element, control, true) >= 3, qPrintable(QString::number(outline(element, control, true))));
+          QVERIFY(outline(element, control, false) >= 2);
+          QVERIFY(outline(element, control, false) < outline(element, control, true));
+        }
+        QVERIFY(outline(QStyle::PE_IndicatorCheckBox, &menu, false) >= 3);
+      }
       auto* options = window.findChild<QToolButton*>("previewOptions");
       QVERIFY(options);
       int icons = 0;
@@ -3334,7 +3362,12 @@ private slots:
 #ifdef Q_OS_WIN
   void windowsTheme() {
     QCOMPARE(QApplication::platformName(), "windows");
-    const auto native = QApplication::style()->name();
+    // The program wraps Fusion, and a proxy style has no name of its own.
+    const auto styleName = [] {
+      const auto* proxy = qobject_cast<QProxyStyle*>(QApplication::style());
+      return (proxy ? proxy->baseStyle() : QApplication::style())->name();
+    };
+    const auto native = styleName();
     const auto system = QApplication::styleHints()->colorScheme();
     QTemporaryDir dir(root + "/native-XXXXXX");
     QVERIFY(dir.isValid());
@@ -3342,7 +3375,7 @@ private slots:
     window.show();
     QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     const auto color = [] { return QApplication::palette().color(QPalette::Window); };
-    const auto style = [] { return QApplication::style()->name().toLower(); };
+    const auto style = [&] { return styleName().toLower(); };
     const bool vista = native.toLower() == "windowsvista";
     const auto systemColor = color();
     const auto systemStyle = style();

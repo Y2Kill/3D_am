@@ -100,11 +100,10 @@ void applyScheme(Qt::ColorScheme scheme) {
   }
   const bool dark = scheme == Qt::ColorScheme::Dark;
   // Windows 10 accepts the dark hint, but its native controls still paint light.
-  if (platformStyle.compare("windowsvista", Qt::CaseInsensitive) == 0) {
-    const auto style = dark ? QStringLiteral("Fusion") : platformStyle;
-    if (style.compare(QApplication::style()->name(), Qt::CaseInsensitive) != 0)
-      QApplication::setStyle(style);
-  }
+  const bool vista = platformStyle.compare("windowsvista", Qt::CaseInsensitive) == 0;
+  const bool fusion = platformStyle.compare("fusion", Qt::CaseInsensitive) == 0;
+  if (fusion || (vista && dark)) rules::useFusion();
+  else if (rules::usesFusion()) QApplication::setStyle(platformStyle);
   // Roles set explicitly outlive a theme change. Drop the ones adjusted for the previous theme first.
   QApplication::setPalette(QPalette());
   auto palette = QApplication::palette();

@@ -22,6 +22,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QScreen>
 #include <QVBoxLayout>
 
@@ -84,6 +85,34 @@ class FocusTracker final : public QObject {
     if (auto* view = qobject_cast<QAbstractItemView*>(focus)) view->viewport()->update();
   }
 };
+class OutlineStyle final : public QProxyStyle {
+ public:
+  OutlineStyle() : QProxyStyle(QStringLiteral("fusion")) {}
+  void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
+                     const QWidget* widget) const override {
+    QProxyStyle::drawPrimitive(element, option, painter, widget);
+    if (element != PE_IndicatorCheckBox && element != PE_IndicatorRadioButton) return;
+    // Decide by the real background: the reported color scheme can be unknown.
+    if (option->palette.window().color().lightness() >= 128) return;
+    // Fusion already draws a visible outline for the keyboard focus.
+    if ((option->state & State_HasFocus) && (option->state & State_KeyboardFocusChange)) return;
+    // Menus do not pass the enabled state of an entry to its box.
+    const bool enabled = (option->state & State_Enabled) || qobject_cast<const QMenu*>(widget);
+    const auto group = enabled ? QPalette::Active : QPalette::Disabled;
+    const auto ink = option->palette.color(group, QPalette::WindowText);
+    const auto paper = option->palette.color(group, QPalette::Window);
+    const auto blend = [](int a, int b) { return (a * 60 + b * 40) / 100; };
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setBrush(Qt::NoBrush);
+    painter->setPen(QColor(blend(ink.red(), paper.red()), blend(ink.green(), paper.green()),
+                           blend(ink.blue(), paper.blue())));
+    const auto box = QRectF(option->rect).adjusted(.5, .5, -.5, -.5);
+    if (element == PE_IndicatorCheckBox) painter->drawRect(box);
+    else painter->drawEllipse(box);
+    painter->restore();
+  }
+};
 // Native tree selection can use a themed bitmap regardless of Highlight.
 // Use the palette-aware item painter and keep the focus outline independent.
 class ItemStyle final : public QProxyStyle {
@@ -124,6 +153,8 @@ void trackFocus() {
   tracker = new FocusTracker(qApp);
   qApp->installEventFilter(tracker);
 }
+void useFusion() { if (!usesFusion()) QApplication::setStyle(new OutlineStyle); }
+bool usesFusion() { return dynamic_cast<OutlineStyle*>(QApplication::style()); }
 bool showFocus() { return keyboard || highContrast(); }
 void drawFocus(QPainter* painter, const QRect& rect, const QColor& color, int radius) {
   painter->save();

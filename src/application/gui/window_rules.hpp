@@ -16,6 +16,9 @@ class QPainter;
 namespace rules {
 bool highContrast();
 void styleView(QWidget*);
+// Fusion whose check boxes and radio buttons keep a visible outline on a dark background.
+void useFusion();
+bool usesFusion();
 void refreshViews();
 // A focus frame helps only while focus is moved from the keyboard. After a
 // mouse click the selection already shows the place. One state for the program.
