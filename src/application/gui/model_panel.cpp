@@ -1,6 +1,7 @@
 #include "model_panel.hpp"
 #include "inspector.hpp"
 #include "window_rules.hpp"
+#include <QActionGroup>
 
 #include <QBoxLayout>
 #include <QResizeEvent>
@@ -140,13 +141,15 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   axisMenu->setObjectName("modelAxisMenu");
   up->setMenu(axisMenu);
   nav->addWidget(up);
+  auto* axes = new QActionGroup(axisMenu);
   for (const auto& code : {QStringLiteral("z"),QStringLiteral("y"),QStringLiteral("x")}) {
-    auto* action = axisMenu->addAction(tr("%1 up").arg(code.toUpper()),this,[this,code] { emit turn(code); });
+    auto* action = axisMenu->addAction(tr("%1 Up").arg(code.toUpper()),this,[this,code] { emit turn(code); });
+    axes->addAction(action);
     action->setData(code);
     action->setCheckable(true);
   }
   axisMenu->addSeparator();
-  auto* flip = axisMenu->addAction(tr("Upside down"),this,[this] {
+  auto* flip = axisMenu->addAction(tr("Upside Down"),this,[this] {
     emit turn(axisCode.startsWith("neg_") ? axisCode.right(1) : "neg_" + axisCode);
   });
   flip->setCheckable(true);

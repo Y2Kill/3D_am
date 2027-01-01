@@ -132,7 +132,46 @@ struct Tour {
     w.restoreState(layout);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
   }
-  QSet<QString> seen;
+  QSet<QString> seen, captionIssues;
+  void checkCaptions(QWidget* widget) {
+    const auto check = [this](QString value) {
+      value.remove('&');
+      // The help link is a sentence. The separate viewer title is an asset name.
+      if (value == "Press F1 for help." || value.endsWith(" — AM")) return;
+      // Facet counters and review states after the dot are data.
+      value = value.section(" · ", 0, 0).section(" — ", 0, 0).section(':', 0, 0);
+      value.remove(QRegularExpression("“[^”]*”"));  // Names use the user's spelling.
+      static const QSet<QString> minor{"to", "a", "in", "for", "of", "as", "from", "and", "or",
+                                       "the", "an", "on", "with", "into"};
+      static const QRegularExpression words("[A-Za-z]+(?:'[a-z]+)?");
+      auto matches = words.globalMatch(value);
+      bool first = true;
+      while (matches.hasNext()) {
+        const auto word = matches.next().captured();
+        // "Any of", "All of" and "None of" introduce the conditions that follow.
+        const bool lower = !first && (matches.hasNext() || word.compare("of", Qt::CaseInsensitive) == 0)
+                           && minor.contains(word.toLower());
+        if (word.front().isLower() != lower) captionIssues.insert(value);
+        first = false;
+      }
+    };
+    if (auto* menu = qobject_cast<QMenu*>(widget)) {
+      for (auto* action : menu->actions())
+        if (action->isVisible() && !action->isSeparator()) check(action->text());
+    } else {
+      if (widget->isWindow()) check(widget->windowTitle());
+      if (auto* main = qobject_cast<QMainWindow*>(widget))
+        for (auto* action : main->menuBar()->actions()) check(action->text());
+      for (auto* b : widget->findChildren<QAbstractButton*>()) {
+        if (b->window() != widget->window() || !b->isVisible()) continue;
+        if (!qobject_cast<QPushButton*>(b) && !qobject_cast<QToolButton*>(b)) continue;
+        // Query conditions, job state counters and arbitrary job answer keys are data.
+        if (b->objectName() == "token" || b->objectName() == "decisions" ||
+            b->objectName().startsWith("jobAnswer_")) continue;
+        check(b->text());
+      }
+    }
+  }
   QSet<QString> issues;
   int controls = 0, checkedButtons = 0, checkedLabels = 0;
   QSet<QString> layoutIssues;
@@ -216,6 +255,7 @@ struct Tour {
   void visit(QWidget* w, QString key, QString state = "normal") {
     QVERIFY2(w && w->isVisible(), qPrintable(key));
     if (w->layout()) w->layout()->activate();
+    checkCaptions(w);
     seen.insert(key);
     if (w->isWindow() && !qobject_cast<QDockWidget*>(w) && !qobject_cast<QMenu*>(w)) {
       w->activateWindow();
@@ -271,7 +311,7 @@ struct Tour {
         auto* stack = dialog->findChild<QStackedWidget*>();
         for (int i = 0; i < pages->count(); ++i) {
           pages->setCurrentRow(i);
-          visit(dialog, stack->currentWidget()->objectName());
+          visit(dialog, static_cast<QScrollArea*>(stack->currentWidget())->widget()->objectName());
         }
       } else {
         visit(dialog, key);
@@ -334,21 +374,25 @@ struct Tour {
 
   void contextMenus(MainWindow& w, Catalog* c) {
     QTRY_VERIFY_WITH_TIMEOUT(c->searchBar->navigationReady && !c->searchBar->counting, 30000);
-    const QStringList asset{"asset.open", "asset.new_window", "asset.edit_details", "asset.bulk",
-                            "asset.add_files", "asset.mark", "asset.copy_id", "asset.export", "|", "asset.trash", "asset.restore", "asset.purge"};
+    const QStringList asset{"asset.open", "asset.new_window", "asset.edit_details",
+                            "asset.add_files", "asset.mark", "asset.copy_id", "asset.export", "|", "asset.trash"};
     popup(c->table, c->table->visualRect(c->model->index(0, 0)).center(), "table", asset);
     auto* header = c->table->horizontalHeader();
     QStringList columns;
     for (int i = 0; i < AssetListModel::Columns; ++i)
       columns << c->model->headerData(i, Qt::Horizontal, Qt::DisplayRole).toString();
-    columns << "Row height";
+    columns << "Row Height";
     popup(header, {}, "columns", columns);
     c->setTable(false);
     QTRY_VERIFY_WITH_TIMEOUT(!c->cards->visualRect(c->model->index(0, 0)).isEmpty(), 30000);
     popup(c->cards, c->cards->visualRect(c->model->index(0, 0)).center(), "cards", asset);
     c->setTable(true);
     auto* files = c->inspector->files;
-    QStringList copy{"Copy name", "Copy path", "Copy SHA-256"};
+    for (int i = 0; i < files->topLevelItemCount(); ++i) {
+      const auto type = files->topLevelItem(i)->text(1);
+      QCOMPARE(type, type.toUpper());
+    }
+    QStringList copy{"Copy Name", "Copy Path", "Copy SHA-256"};
     if (files->topLevelItem(0)->data(0, Qt::UserRole).toInt() == 2) copy = QStringList{"Set as Cover", "|"} + copy;
     copy = QStringList{"asset.open_copy","Open With","|"} + copy;
     copy << "|" << "asset.add_files" << "asset.replace_file" << "asset.remove_file";
@@ -373,9 +417,9 @@ struct Tour {
     visit(axes,"context-preview","model up axis");
     axes->hide();
 #endif
-    popup(w.findChild<QWidget*>("assetDetails"), {}, "heading", {"Copy value"});
+    popup(w.findChild<QWidget*>("assetDetails"), {}, "heading", {"Copy Value"});
     QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QWidget*>("row-title"), 30000);
-    popup(w.findChild<QWidget*>("row-title"), {}, "field", {"Copy value"});
+    popup(w.findChild<QWidget*>("row-title"), {}, "field", {"Copy Value"});
     if (auto* tags = w.findChild<QWidget*>("row-tags")) {
       for (auto* chip : tags->findChildren<QLabel*>())
         if (chip->contextMenuPolicy() == Qt::CustomContextMenu) {
@@ -388,13 +432,14 @@ struct Tour {
     auto* tree = c->searchBar->tree;
     auto* library = tree->topLevelItem(0);
     popup(tree, tree->visualItemRect(library).center(), "library",
-          {"Make Current", "library.rename", "Properties", "Show in Folder", "|", "Disconnect"});
+          {"Make Current", "library.rename", "Properties", "Show in Folder", "|", "Disconnect…"});
     for (auto name : {"Tags", "Categories", "Formats"}) {
       auto* parent = tree->findItems(name, Qt::MatchRecursive | Qt::MatchExactly).value(0);
       QVERIFY(parent && parent->childCount());
       parent->setExpanded(true);
       auto* item = parent->child(0);
       tree->scrollToItem(item);
+      if (QString(name) == "Formats") QCOMPARE(item->text(0), item->text(0).toUpper());
       QStringList actions{"search.copy"};
       if (QString(name) != "Formats") actions << "|" << "manageValue";
       popup(tree, tree->visualItemRect(item).center(), name, actions);
@@ -504,6 +549,12 @@ struct Tour {
     if (tab == "Tags") select("Maple");
     if (tab == "Categories") { select("Furniture"); tree->expandAll(); }
     if (tab == "Fields") {
+      for (int i = 1; i < model->rowCount(); ++i) {
+        auto a = model->index(i - 1, 0).data().toString();
+        auto b = model->index(i, 0).data().toString();
+        const int order = a.compare(b, Qt::CaseInsensitive);
+        QVERIFY2(order < 0 || (!order && a <= b), qPrintable(a + " / " + b));
+      }
       select("Shape");
       QVERIFY(manager->findChild<QLabel*>("managerOwners")->text().contains("view only"));
       QVERIFY(!manager->findChild<QPushButton*>("renameField")->isVisible());
@@ -796,7 +847,7 @@ struct Tour {
     visit(problem, "openLibraryError");
     if (!reviewTheme.isEmpty()) {
       QTimer::singleShot(0, problem, [&] {
-        auto* info = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        auto* info = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         QVERIFY(info);
         snapshot(info, "nested-details");
         QTest::keyClick(info, Qt::Key_Escape);
@@ -1070,7 +1121,7 @@ struct Tour {
       QTRY_VERIFY_WITH_TIMEOUT(review && review->isVisible(), 30000);
       auto* sources = importing->findChild<QTreeWidget*>("sourceTree");
       QVERIFY(sources->topLevelItemCount());
-      popup(sources, QPoint(), "sourceTree", {"Largest first", "|", "Make This One Asset",
+      popup(sources, QPoint(), "sourceTree", {"Largest First", "|", "Make This One Asset",
             "Split into Subfolders", "Merge into Parent", "Undo"});
       auto* grouping = importing->findChild<QPushButton*>("grouping");
       grouping->menu()->popup(grouping->mapToGlobal(QPoint()));
@@ -1114,7 +1165,16 @@ struct Tour {
       visit(importing, "Matches");
       review->setCurrentIndex(2);
       visit(importing, "Suggestions");
-      importing->hide();
+      if (!reviewTheme.isEmpty()) {
+        QTimer::singleShot(0, importing, [] {
+          auto* discard = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+          QVERIFY(discard && discard->objectName() == "discardImport");
+          QTest::keyClick(discard->primary, Qt::Key_Space);
+        });
+        importing->close();
+        auto* jobs = w.findChild<JobCenter*>();
+        QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(), qPrintable(jobs->activity()), 90000);
+      } else importing->hide();
     }
     if (!reviewTheme.isEmpty()) {
       w.openLibrary(emptyFolder);
@@ -1158,6 +1218,7 @@ struct Tour {
       QVERIFY2(seen.contains(key) || exempt.contains(key), qPrintable(key));
     }
     album.finish();
+    QVERIFY2(captionIssues.isEmpty(), qPrintable(captionIssues.values().join(" | ")));
     for (const auto& issue : findings)
       QVERIFY2(!issue.endsWith(" unnamed") && !issue.endsWith(" no role") && !issue.endsWith(" absent"),
                qPrintable(issue));

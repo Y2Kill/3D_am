@@ -745,7 +745,7 @@ bool DraftQueue::finish() {
     QProgressDialog dialog(tr("Writing changes…"), {}, 0, 0, window);
     dialog.setCancelButton(nullptr);
     dialog.setWindowModality(Qt::ApplicationModal);
-    dialog.setWindowTitle(tr("Unsaved changes"));
+    dialog.setWindowTitle(tr("Unsaved Changes"));
     QEventLoop loop;
     connect(this, &DraftQueue::progress, &loop, [&] {
       dialog.setLabelText(status->text());

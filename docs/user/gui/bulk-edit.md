@@ -32,7 +32,7 @@ Use the command line for adding empty or multiline tags, explicit empty author r
 
 In **Details** or **Edit N Assets…**, choose **Sources**. Enter a type and a name or address as in [Edit Details](details.md#sources). For example, choose **Telegram channel** and enter `@example_models`. Suggestions come from the current library.
 
-Choose **Add source**, **Remove source** or **Confirm source**. Matching uses the exact type and link plus the normalized name, ignoring case. Pick a suggestion to fill all three. Confirmation applies to matching guesses from folder names. Removing a source can fail on an Asset that uses it as evidence. Review the affected names and errors before you start.
+Choose **Add Source**, **Remove Source** or **Confirm Source**. Matching uses the exact type and link plus the normalized name, ignoring case. Pick a suggestion to fill all three. Confirmation applies to matching guesses from folder names. Removing a source can fail on an Asset that uses it as evidence. Review the affected names and errors before you start.
 
 ## Review changes
 
@@ -52,7 +52,7 @@ If the library changes, choose **Check Again** for fresh counts. Execution repea
 
 You can start an edit while a background job such as Verify is running. The edit takes priority over queued background work. Verify keeps its progress while you edit. **Waiting for resources…** means the edit will start or continue when the resources it needs become available.
 
-The label names the current Asset. The progress bar counts Assets that have finished all their edits. Each Asset is written separately. Multiple decisions are checked and queued together before the first write, then run in sequence. Expand the edit in [Job Center](jobs.md#job-center) to inspect individual fields. If one fails, the results keep the changes already written and name the affected Assets. Use **Show progress** on the status bar to return to the current Asset and count.
+The label names the current Asset. The progress bar counts Assets that have finished all their edits. Each Asset is written separately. Multiple decisions are checked and queued together before the first write, then run in sequence. Expand the edit in [Job Center](jobs.md#job-center) to inspect individual fields. If one fails, the results keep the changes already written and name the affected Assets. Use **Show Progress** on the status bar to return to the current Asset and count. When the job finishes, use **Show Results** to review the outcome.
 
 You can keep browsing and editing while the job runs. Drafts for other Assets are written as usual. **Waiting for bulk edit** means the job still has work to do on this Asset. Once the job finishes its last change to the Asset, the draft can be written even if the job is still working on other Assets.
 

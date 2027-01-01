@@ -57,7 +57,7 @@ After **Restore incomplete**, choose **Copy Losses** to copy names, IDs and reas
 
 Enter a new path under an existing folder or choose an empty folder. The restored library keeps its Library ID. The plan lists losses. Accept missing Assets in an incomplete backup separately from skipping damaged Assets that cannot be restored. Neither option repairs the original files.
 
-The plan may show folders from an interrupted restore next to your destination. Select a folder to see its modification date. Hover over it for the full path or choose **Copy path**. It could belong to another restore. Before deleting anything yourself, check the contents and make sure no other restore is running. You can continue without removing anything.
+The plan may show folders from an interrupted restore next to your destination. Select a folder to see its modification date. Hover over it for the full path or choose **Copy Path**. It could belong to another restore. Before deleting anything yourself, check the contents and make sure no other restore is running. You can continue without removing anything.
 
 ### Restore Selected Assets
 

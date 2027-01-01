@@ -34,6 +34,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QScrollArea>
 #include <QStyle>
 #include <QTreeWidget>
 #include <QToolTip>
@@ -391,11 +392,10 @@ public:
     reset->setEnabled(editable);
     if (!config.canSave(File::keybindings))
       layout->addWidget(new QLabel(tr("Keyboard shortcuts are read-only."), this));
-    for (const auto* command : commands.all()) {
+    for (const auto* command : menuOrder(commands.all(), table)) {
       auto* item = new QTreeWidgetItem(tree, {commandPath(*command, table)});
       item->setData(0, Qt::UserRole, QString::fromStdString(command->id));
     }
-    tree->sortItems(0, Qt::AscendingOrder);  // By menu, as shown.
     connect(tree, &QTreeWidget::currentItemChanged, this, [this] {
       if (auto* current = tree->currentItem()) editor->setKeySequence(QKeySequence(current->text(1)));
     });
@@ -508,7 +508,13 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     page->layout()->setContentsMargins(0, 0, 0, 0);
     page->setObjectName(QString::fromLatin1(name));
     navigation->addItem(page->windowTitle());
-    pages->addWidget(page);
+    auto* area = new QScrollArea;
+    area->setFrameShape(QFrame::NoFrame);
+    area->setAccessibleName(page->windowTitle());
+    area->setWidgetResizable(true);
+    area->setWidget(page);
+    pages->addWidget(area);
+    return pages->indexOf(area);
   };
   const bool appearanceEditable = available("theme.system");
   const bool keysEditable = !options.safe && config.canSave(File::keybindings);
@@ -724,10 +730,10 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   populate();
   addPage(general, "settingsGeneral");
   addPage(appearance, "settingsAppearance");
-  addPage(catalogPage, "settingsCatalog");
+  const int catalogIndex = addPage(catalogPage, "settingsCatalog");
   addPage(libraries, "settingsLibraries");
   addPage(applications, "settingsApplications");
-  addPage(shortcuts, "settingsKeyboard");
+  const int keyboardIndex = addPage(shortcuts, "settingsKeyboard");
   for (auto* layoutForm : pages->findChildren<QFormLayout*>())
     layoutForm->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
   for (auto* control : pages->findChildren<QPushButton*>())
@@ -763,8 +769,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     shortcuts->arrange(space);
   };
   dialog.arrange(qMin(rules::workWidth, screen()->availableGeometry().width()));
-  navigation->setCurrentRow(previewPage ? pages->indexOf(catalogPage) :
-                            keyboard ? pages->indexOf(shortcuts) : lastSettingsPage);
+  navigation->setCurrentRow(previewPage ? catalogIndex :
+                            keyboard ? keyboardIndex : lastSettingsPage);
   using Box = QDialogButtonBox;
   auto* buttons = new Box(Box::Ok | Box::Cancel | Box::Apply, &dialog);
   layout->addWidget(buttons);
@@ -807,7 +813,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
       }
       if (config.data.language != appearance->selectedLanguage()) {
         config.data.language = appearance->selectedLanguage();
-        statusBar()->showMessage(AppearancePage::restartHint());
+        statusBar()->showMessage(AppearancePage::restartHint(), rules::instructionMs);
       }
       config.data.ask_before_trash = askTrash->isChecked();
       config.data.write_changes = timing->currentData().toString().toStdString();
@@ -861,11 +867,26 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   for (auto* control : dialog.findChildren<QPushButton*>()) control->setAutoDefault(false);
   for (auto* label : pages->findChildren<QLabel*>())
     if (!label->text().isEmpty() && !label->parentWidget()->inherits("QLineEdit")) label->setWordWrap(true);
-  pages->setMinimumWidth(qMin(rules::formWidth, qMax(askTrash->sizeHint().width(), buttons->sizeHint().width())));
-  // fitContent keeps the footer outside the scrolling form. Its minimum
-  // reserves space for the page even when the vertical bar appears.
-  buttons->setMinimumWidth(pages->minimumWidth() + QScrollBar(Qt::Vertical).sizeHint().width());
-  rules::sizeToContents(dialog, rules::workWidth);
+  // A vertical scrollbar must leave the widest checkbox fully reachable.
+  int minimumWidth = buttons->sizeHint().width();
+  for (auto* check : pages->findChildren<QCheckBox*>())
+    minimumWidth = qMax(minimumWidth, check->sizeHint().width());
+  pages->setMinimumWidth(qMin(rules::formWidth, minimumWidth + QScrollBar(Qt::Vertical).sizeHint().width()));
+  // Measure once, including inactive pages, after the responsive rows have
+  // been arranged. Each page can scroll independently at a smaller size.
+  dialog.ensurePolished();
+  const auto available = dialog.screen()->availableGeometry().size();
+  const int width = qMin(rules::workWidth, available.width());
+  const int pageWidth = width - reserve - (width < threshold ? 0 : navWidth + rules::margin);
+  int tallest = 0;
+  for (int i = 0; i < pages->count(); ++i) {
+    auto* page = static_cast<QScrollArea*>(pages->widget(i))->widget();
+    const int height = page->hasHeightForWidth() ? page->heightForWidth(pageWidth) : page->sizeHint().height();
+    tallest = qMax(tallest, qMax(height, page->minimumSizeHint().height()));
+  }
+  pages->setMinimumHeight(tallest);
+  rules::sizeToContents(dialog, width);
+  pages->setMinimumHeight(0);
   if (previewPage) background->setFocus();
   else navigation->setFocus();
   dialog.exec();

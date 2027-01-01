@@ -125,7 +125,7 @@ QString helpTopic(QWidget* focus) {
     }
     if (name == "settingsDialog") {
       const auto* pages = widget->findChild<QStackedWidget*>();
-      if (pages && pages->currentWidget()) name = pages->currentWidget()->objectName();
+      if (pages && pages->currentWidget()) name = static_cast<QScrollArea*>(pages->currentWidget())->widget()->objectName();
     }
     for (const auto& entry : helpTopics)
       if (name == entry.place) return entry.target;

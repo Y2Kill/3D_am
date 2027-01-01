@@ -229,8 +229,8 @@ ImportReview::ImportReview(ImportDialog* parent) : QWidget(parent), dialog(paren
   connect(tree, &QWidget::customContextMenuRequested, this, [this, cycle](QPoint point) {
     auto* menu = new QMenu(tree);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->addAction(order == SizeOrder::plan ? tr("Largest first") :
-                    order == SizeOrder::descending ? tr("Smallest first") : tr("Plan order"), this, cycle);
+    menu->addAction(order == SizeOrder::plan ? tr("Largest First") :
+                    order == SizeOrder::descending ? tr("Smallest First") : tr("Plan Order"), this, cycle);
     menu->addSeparator();
     menu->setToolTipsVisible(true);
     for (auto* action : groups) menu->addAction(action);

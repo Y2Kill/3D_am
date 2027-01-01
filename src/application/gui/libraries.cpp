@@ -379,7 +379,7 @@ void MainWindow::exportSelection() {
     }
     QMetaObject::invokeMethod(this, [this, error] {
       if (!error.isEmpty()) warn(error);
-      else statusBar()->showMessage(tr("Export complete."));
+      else statusBar()->showMessage(tr("Export complete."), rules::notificationMs);
     }, Qt::QueuedConnection);
   });
 }
@@ -404,6 +404,6 @@ void MainWindow::libraryMenu(QWidget* parent, QPoint pos, std::string id) {
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
   })->setEnabled(online);
   menu->addSeparator();
-  menu->addAction(tr("Disconnect"), this, [this, id] { disconnectLibrary(id); })->setEnabled(!options.safe);
+  menu->addAction(tr("Disconnect…"), this, [this, id] { disconnectLibrary(id); })->setEnabled(!options.safe);
   menu->popup(pos);
 }

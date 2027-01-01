@@ -63,6 +63,6 @@ To return a file, open the library with write access. Restore the Asset from Tra
 
 Choose **Replace File…** to update the contents while keeping the name, or **Remove from Asset…** to delete the stored file. Check the file and Asset names before confirming. These changes cannot be undone. **Cancel** is the default. Removal also takes the file out of its groups. If a field such as License links to the file, change the field first and write the edit.
 
-Right-click a file and choose **Copy name** for the original file name or **Copy path** for the first full source path. **Copy SHA-256** copies the file digest.
+Right-click a file and choose **Copy Name** for the original file name or **Copy Path** for the first full source path. **Copy SHA-256** copies the file digest.
 
 Right-click an image and choose **Set as Cover** to add it to the [draft](details.md#write-or-discard). You can also select it and use the button in Preview or Details.

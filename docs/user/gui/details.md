@@ -2,7 +2,7 @@
 
 For a result in another library, use [Make Library Current and Edit](libraries.md#search-across-libraries).
 
-Select one Asset to see its title, tags, categories, formats and status. Expand **Properties** for file count, size, dates, revision and **Copy ID**. Hover over the button to see the ID. **Publisher** is read-only under **Authors & License**. Select text to copy it or right-click and choose **Copy value**. Selecting several Assets opens [Bulk edit](bulk-edit.md).
+Select one Asset to see its title, tags, categories, formats and status. Expand **Properties** for file count, size, dates, revision and **Copy ID**. Hover over the button to see the ID. **Publisher** is read-only under **Authors & License**. Select text to copy it or right-click and choose **Copy Value**. Selecting several Assets opens [Bulk edit](bulk-edit.md).
 
 Details opens in reading mode. Clicking a row, typing or scrolling over it leaves your draft unchanged. Use **Tab** to reach a section heading and **Space** to expand or collapse it. The workspace remembers your choices.
 
@@ -24,7 +24,7 @@ Double-click a row, click its pencil, or use **Tab** and the arrow keys to focus
 
 ### Not filled in
 
-Empty optional fields are hidden. At the end of Details, expand **Not filled in** to see how many you can add. Choose **+ Description**, **+ License** or a custom field to edit it in its usual section. Press **Esc** to hide the empty row again. The section disappears when all fields are filled.
+Empty optional fields are hidden. At the end of Details, expand **Not Filled In** to see how many you can add. Choose **+ Description**, **+ License** or a custom field to edit it in its usual section. Press **Esc** to hide the empty row again. The section disappears when all fields are filled.
 
 ## Edit details
 
@@ -44,9 +44,9 @@ To change the cover, select an image in [Files](files.md), expand **Cover** in D
 
 ## Sources
 
-In **Details**, expand **Sources** to see where the Asset came from. Hover over a link for the address or choose **Copy link**. In both **Sources** and **Links**, only HTTP and HTTPS links open in the browser. You can still copy other addresses.
+In **Details**, expand **Sources** to see where the Asset came from. Hover over a link for the address or choose **Copy Link**. In both **Sources** and **Links**, only HTTP and HTTPS links open in the browser. You can still copy other addresses.
 
-Choose **Edit Details… → Sources → Add source**. Select a type and enter a name, a link or both. Start typing a name to pick an existing source from this library. A suggestion fills all three fields. You can keep typing while the list loads. An unfamiliar type from a file keeps its original spelling.
+Choose **Edit Details… → Sources → Add Source**. Select a type and enter a name, a link or both. Start typing a name to pick an existing source from this library. A suggestion fills all three fields. You can keep typing while the list loads. An unfamiliar type from a file keeps its original spelling.
 
 For **Telegram channel**, enter `@example_models` or `t.me/s/example_models` in either field and press **Tab**. Check the name **example_models** and link `https://t.me/example_models`. A post such as `t.me/example_models/42` keeps its post number. For private or invitation links, enter a name yourself if needed. No network lookup takes place. An existing value in the other field stays intact. If a post or invitation in the name field needs the occupied link field, clear the link or correct the name.
 
@@ -72,7 +72,7 @@ In the dock, **Enter** adds the text as a tag. Press **Enter** again with the in
 
 The chips show the spelling on this Asset and wrap to fit the panel. Hover over a shortened chip for its full text. While editing, focus a chip and press **Delete** or choose **×**. In the editor window removed items stay crossed out until the draft is written. **Undo** reverses an addition or removal.
 
-Search a full category path or open **Choose categories…**. Check the paths to assign. Checking **Furniture / Seats** leaves **Furniture** itself unchanged.
+Search a full category path or open **Choose Categories…**. Check the paths to assign. Checking **Furniture / Seats** leaves **Furniture** itself unchanged.
 
 ## Suggestions
 

@@ -153,7 +153,7 @@ MainWindow::MainWindow(WindowOptions startup, std::unique_ptr<AssetListModel> mo
 #else
 MainWindow::MainWindow() {
 #endif
-  setWindowTitle(tr("Asset catalog"));
+  setWindowTitle(tr("Asset Catalog"));
   resize(880, 560);
 #ifndef AM_GUI_CONTAINER
   setCentralWidget(new QWidget(this));
@@ -290,6 +290,7 @@ MainWindow::MainWindow() {
   warning->setMinimumWidth(0);
   libraryLabel->setObjectName("libraryName");
   statusBar()->addWidget(libraryLabel);
+  connect(statusBar(), &QStatusBar::messageChanged, this, &MainWindow::updateLibraryLabel);
   statusBar()->addWidget(catalog->status);
   statusBar()->addWidget(catalog->searchBar->progress);
   statusBar()->addWidget(warning, 1);
@@ -300,7 +301,7 @@ MainWindow::MainWindow() {
   indicator->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   statusBar()->addPermanentWidget(indicator);
   if (options.safe) statusBar()->addPermanentWidget(new QLabel(tr("Safe mode"), this));
-  if (options.safe) setWindowTitle(tr("Asset catalog — Safe mode"));
+  if (options.safe) setWindowTitle(tr("Asset Catalog — Safe Mode"));
   options.record("widgets_ready");
   registerCommands();
   // Reserve built-in IDs before offering the registry to optional extensions.
@@ -518,7 +519,7 @@ void MainWindow::changeAttention(bool mark, const QString& asset, const QString&
     request.on_progress = [hook = options.attentionProgress, stop = request.stop] { hook(stop); };
   auto* cancel = new QToolButton(this);
   cancel->setObjectName("cancelAttention");
-  cancel->setText(tr("Cancel attention changes"));
+  cancel->setText(tr("Cancel Attention Changes"));
   statusBar()->addPermanentWidget(cancel);
   connect(cancel, &QToolButton::clicked, this, [cancel, source = *attentionWrite]() mutable {
     cancel->setEnabled(false);
@@ -607,8 +608,8 @@ bool MainWindow::finishLibrary(Leave intent) {
     const int answer = box.exec();
     if (!answer) return stay();
     if (answer == 2) {
-      const auto title = intent == Leave::change ? tr("Switching when jobs finish") :
-                         intent == Leave::disconnect ? tr("Disconnecting when jobs finish") : tr("Closing when jobs finish");
+      const auto title = intent == Leave::change ? tr("Switching When Jobs Finish") :
+                         intent == Leave::disconnect ? tr("Disconnecting When Jobs Finish") : tr("Closing When Jobs Finish");
       JobWaitDialog waiting(this, title, pause);
       const auto update = [&] {
         if (bulk->hasJob()) waiting.setActivity(bulk->activity(), bulk->activityPercent());
@@ -787,6 +788,7 @@ void MainWindow::fitContent(QWidget* widget) {
     for (auto* parent = view->parentWidget(); parent && !parent->isWindow(); parent = parent->parentWidget())
       if (qobject_cast<QAbstractItemView*>(parent) || qobject_cast<QComboBox*>(parent) ||
           (qobject_cast<QScrollArea*>(parent) && view->window()->objectName() != "restoreDialog")) return;
+    if (view->objectName() == "newFiles") return;  // NewAsset grows the list with the file count.
     if (view->objectName() == "activeJobs") return;  // JobCenter::sizeDock fits this list to its rows.
     int needed = rowsHeight(view);
     if (view->objectName() == "jobTable")
@@ -814,6 +816,8 @@ void MainWindow::fitContent(QWidget* widget) {
       widget->objectName() == "newLibraryDialog" || widget->objectName() == "bulkPlan") {
     minimum.setWidth(qMax(minimum.width(), widget->sizeHint().width()));
   }
+  if (widget->objectName() == "newAsset")
+    minimum.setWidth(qMax(minimum.width(), qMin(rules::formWidth, available.width())));
   if (widget != this && layout->hasHeightForWidth()) {
     // A wizard page scrolls independently. Its preferred height must not
     // prevent the dialog from shrinking to the controls and three rows.
@@ -991,6 +995,7 @@ void MainWindow::changeWorkspace(const std::string& operation) {
   if (operation == "default") restore("Default");
   else if (operation == "switch") {
     QDialog dialog(this);
+    dialog.setObjectName("switchWorkspace");
     dialog.setWindowTitle(tr("Switch Workspace"));
     auto* layout = new QVBoxLayout(&dialog);
     auto* choices = new QComboBox(&dialog);
@@ -1003,11 +1008,23 @@ void MainWindow::changeWorkspace(const std::string& operation) {
     choices->setCurrentIndex(choices->findData(QString::fromStdString(current)));
     layout->addWidget(new QLabel(tr("Workspace"), &dialog));
     layout->addWidget(choices);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    rules::applySpacing(layout);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    auto* apply = buttons->addButton(tr("Switch"), QDialogButtonBox::AcceptRole);
+    layout->addWidget(buttons);
+    const auto update = [choices, apply, active = choices->currentIndex()] {
+      const bool same = choices->currentIndex() == active;
+      apply->setEnabled(!same);
+      apply->setToolTip(same ? tr("This workspace is already active.") : QString());
+    };
+    connect(choices, &QComboBox::currentIndexChanged, &dialog, update);
+    update();
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
-    if (dialog.exec() != QDialog::Accepted) return;
+    apply->setDefault(true);
+    choices->setFocus();
+    rules::sizeToContents(dialog);
+    if (dialog.exec() != QDialog::Accepted || !apply->isEnabled()) return;
     restore(choices->currentData().toString().toStdString());
   } else {
     if (operation == "delete") {
@@ -1095,6 +1112,18 @@ void MainWindow::showStartPage(const QString& text) {
   if (!opening && !startLibraries->isHidden()) startLibraries->setFocus();
 }
 
+void MainWindow::updateLibraryLabel() {
+  libraryLabel->setVisible(statusBar()->currentMessage().isEmpty() &&
+                           catalog->searchBar->query.value("trash", "exclude") != "only");
+}
+
+void MainWindow::showErrorDetails(QWidget* parent) {
+  rules::Question info(parent, "libraryErrorDetails", tr("Cannot Open Library"), tr("Error Details"), {}, {}, tr("Close"));
+  info.addDetails(errorDetails.isEmpty() ? errorText : errorText + "\n" + errorDetails);
+  recordMessage(errorText, am::log::Level::warning);
+  info.exec();
+}
+
 void MainWindow::showOpenError(const Snapshot& result, const QString& path) {
   const auto full = QDir::toNativeSeparators(path);
   QStringList notes{rules::elideMiddle(full, font(), rules::questionWidth - 2 * rules::margin)};
@@ -1107,12 +1136,7 @@ void MainWindow::showOpenError(const Snapshot& result, const QString& path) {
   location->setAccessibleName(full);
   // Details is a child dialog. Keep the recovery choices available afterwards.
   disconnect(box->alternative, &QPushButton::clicked, box, nullptr);
-  connect(box->alternative, &QPushButton::clicked, box, [box, reason = result.error, details = result.details, full] {
-    QMessageBox info(QMessageBox::Warning, box->windowTitle(), reason, QMessageBox::Ok, box);
-    info.setTextFormat(Qt::PlainText);
-    info.setDetailedText(full + "\n" + details);
-    info.exec();
-  });
+  connect(box->alternative, &QPushButton::clicked, box, [this, box] { showErrorDetails(box); });
   connect(box, &QDialog::accepted, this, &MainWindow::chooseLibrary, Qt::QueuedConnection);
   box->open();
 }

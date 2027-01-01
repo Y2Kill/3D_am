@@ -78,7 +78,7 @@ See the [command-line reference](../cli.md#edit-metadata-and-organize-a-library)
 
 ## Opening errors and closing the catalog
 
-If a library fails to open, check the path. Choose **Open Another…** (Enter) to pick a different folder, **Details…** to inspect the error, or **Close** (Esc) to return. On the start page, **Error Details…** remains available after closing the question. If opening fails at startup, the message appears directly on that page. Check the folder and the message before trying again. **Help → About…** shows which settings folder is in use. In safe mode, changes to settings and library data are disabled.
+If a library fails to open, check the path. Choose **Open Another…** (Enter) to pick a different folder, **Details…** to inspect the error, or **Close** (Esc) to return. On the start page, **Error Details…** remains available after closing the question. **Copy** copies the displayed error and details, including any personal folder path. Review the text before sharing it. If opening fails at startup, the message appears directly on that page. Check the folder and the message before trying again. **Help → About…** shows which settings folder is in use. In safe mode, changes to settings and library data are disabled.
 
 The app normally remembers the library when it opens. To save it explicitly, open the [Command Palette](palette.md) and choose **Remember Current Library**. Check [startup settings](libraries.md#startup-and-order) to see which library will open next time.
 

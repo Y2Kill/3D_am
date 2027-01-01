@@ -408,7 +408,10 @@ void exerciseBackupPause() {
   QTimer::singleShot(0, &window, yes);
   QTest::mouseClick(pause, Qt::LeftButton);
   auto* clear = center->findChild<QPushButton*>("clearJobs");
-  QTRY_VERIFY_WITH_TIMEOUT(clear->isEnabled(), 30000);  // The pause request reached the executor.
+  // A pending command blocks Cancel. Clear stays disabled for a running job.
+  QTRY_VERIFY2_WITH_TIMEOUT(center->canApply("cancel"), qPrintable(center->activity() + " / " + clear->toolTip()), 90000);
+  QVERIFY(!clear->isEnabled());
+  QCOMPARE(clear->toolTip(), "There are no finished jobs to clear.");
   release.release();
   QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(1) == "Paused", 30000);
   center->close();
@@ -424,7 +427,12 @@ void exerciseBackupPause() {
   dialog->close();
   center->openCenter();
   auto* tree = center->findChild<QTreeWidget*>("jobTable");
-  QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(1) == "Cancelled", 30000);
+  auto state = [&] {
+    return QString("rows=%1 state=%2 active=%3").arg(tree->topLevelItemCount())
+        .arg(tree->topLevelItemCount() ? tree->topLevelItem(0)->text(1) : QString(), center->activity());
+  };
+  QTRY_VERIFY2_WITH_TIMEOUT(!center->hasWork() && tree->topLevelItemCount() &&
+                            tree->topLevelItem(0)->text(1) == "Cancelled", qPrintable(state()), 90000);
   QVERIFY(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).isEmpty());
 }
 

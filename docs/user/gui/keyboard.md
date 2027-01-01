@@ -6,6 +6,8 @@ Use **Ctrl+Shift+O** to [open the selected file](files.md#file-menu) in another 
 
 Use **Ctrl+M** to [mark the selection for attention](catalog.md#mark-for-attention). **Ctrl+Shift+M** clears marks and notes.
 
+The Command Palette and Keyboard list follow the main menu order. Commands outside the menus appear alphabetically at the end.
+
 Open **Help → Keyboard Shortcuts…** or **File → Settings… → Keyboard**. Type part of a menu or command name, type a shortcut or press a key combination in the search box. **Changed** marks a custom assignment. An active shortcut shared with another command shows **Also used by**. A command marked **Not active** cannot use its assigned shortcut. A single custom assignment takes priority over defaults. If several commands have the same custom shortcut, reset or change the conflicting assignments.
 
 The shortcut for **Move to Trash** applies only in the catalog cards or table. In Files, **Delete** normally asks to remove the current file. An explicit assignment of Delete to another command takes priority.

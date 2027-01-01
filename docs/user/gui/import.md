@@ -19,7 +19,7 @@ If a scan is incomplete, choose **Show Details…** above the plan to check unre
 
 ## Review the plan
 
-Choose **All**, **To Import**, **Needs Decision**, **Skipped** or **Submitted** to filter the tree. Hover over **All** for the combined source size. Click **Size** to cycle through largest first, smallest first and plan order. Filters affect the view only. **Import N Assets** submits all ready assets.
+Choose **All**, **To Import**, **Needs Decision**, **Skipped** or **Submitted** to filter the tree. Hover over **All** for the combined source size. Click **Size** to cycle through **Largest First**, **Smallest First** and **Plan Order**. Filters affect the view only. **Import N Assets** submits all ready assets.
 
 Select an asset to see its path and next question. Edit the title and press **Enter** to save it in the plan. A folder with no action provides context and can be used for grouping.
 

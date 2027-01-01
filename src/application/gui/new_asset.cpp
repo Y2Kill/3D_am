@@ -11,7 +11,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QScrollArea>
+#include <QScreen>
 #include <QTreeWidget>
 #include <QFileInfo>
 #include <QDir>
@@ -23,13 +23,8 @@ NewAsset::NewAsset(FileActions* controller) : QDialog(controller->window), actio
   setAttribute(Qt::WA_DeleteOnClose);
   auto* layout = new QVBoxLayout(this);
   rules::applySpacing(layout);
-  auto* scroll = new QScrollArea;
-  scroll->setAccessibleName(windowTitle());
-  scroll->setWidgetResizable(true);
-  scroll->setFrameShape(QFrame::NoFrame);
-  layout->addWidget(scroll);
   form = new QWidget;
-  scroll->setWidget(form);
+  layout->addWidget(form);
   auto* grid = new QFormLayout(form);
   grid->setContentsMargins(0, 0, 0, 0);
   grid->setFormAlignment(Qt::AlignTop);
@@ -67,7 +62,16 @@ NewAsset::NewAsset(FileActions* controller) : QDialog(controller->window), actio
   list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
   list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-  list->setMinimumHeight(4 * list->fontMetrics().height() + list->header()->sizeHint().height());
+  const auto fitFiles = [this] {
+    // Keep room for the remaining fields. Hypothesis: up to half a screen of rows.
+    const int row = qMax(list->fontMetrics().height(), list->sizeHintForRow(0));
+    const int rows = qMax(3, list->topLevelItemCount());
+    const int height = qMin(rows * row, screen()->availableGeometry().height() / 2);
+    list->setMinimumHeight(height + list->header()->sizeHint().height() + 2 * list->frameWidth());
+  };
+  connect(list->model(), &QAbstractItemModel::rowsInserted, this, fitFiles);
+  connect(list->model(), &QAbstractItemModel::rowsRemoved, this, fitFiles);
+  fitFiles();
   list->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
   auto* hint = rules::emptyHint(list->viewport(), tr("Drop files here or choose Add Files…"));
   auto update = [this, hint] { hint->setVisible(!list->topLevelItemCount()); };
@@ -122,9 +126,7 @@ NewAsset::NewAsset(FileActions* controller) : QDialog(controller->window), actio
       title->setFocus();
     } else actions->create(this);
   });
-  scroll->setMinimumSize(rules::formWidth - 2 * rules::margin, 16 * fontMetrics().height());
-  resize(rules::formWidth, qMax(20 * fontMetrics().height(), form->sizeHint().height()) +
-      end->sizeHint().height() + 3 * rules::margin);
+  rules::sizeToContents(*this);
   title->setFocus();
 }
 

@@ -12,7 +12,6 @@ context-columns	catalog.cpp h->setContextMenuPolicy(Qt::CustomContextMenu);
 context-table	catalog.cpp empty->setContextMenuPolicy(Qt::CustomContextMenu);
 context-table	catalog.cpp emptyPage->setContextMenuPolicy(Qt::CustomContextMenu);
 context-columns	catalog.cpp auto* menu = new QMenu(this);
-openError	commands.cpp QMessageBox box(QMessageBox::Warning, tr("Cannot open library"), errorText, QMessageBox::Ok, this);
 about	commands.cpp QDialog about(this);
 about	commands.cpp about.setWindowTitle(tr("About"));
 cards	commands.cpp auto* child = new QMenu(titles.value(i, parts[i]), this);
@@ -31,7 +30,7 @@ diagnostics	diagnostics.cpp auto* dialog = exportDialog = new QDialog(this);
 diagnostics	diagnostics.cpp dialog->setWindowTitle(tr("Export Diagnostics"));
 native	diagnostics.cpp QFileDialog picker(dialog, tr("Save ZIP"), suggested, tr("ZIP files (*.zip)"));
 writing	draft_queue.cpp QProgressDialog dialog(tr("Writing changes…"), {}, 0, 0, window);
-writing	draft_queue.cpp dialog.setWindowTitle(tr("Unsaved changes"));
+writing	draft_queue.cpp dialog.setWindowTitle(tr("Unsaved Changes"));
 editor	editor_window.cpp explicit EditorWindow(Inspector* inspector) : QWidget(inspector->window, Qt::Window), source(inspector) {
 editor	editor_window.cpp setWindowTitle(Inspector::tr("Edit Details"));
 help	help.cpp HelpWindow::HelpWindow(QWidget* parent, const QString& language) : QWidget(parent, Qt::Window) {
@@ -67,7 +66,7 @@ context-preview	inspector.cpp auto* popup = new QMenu(target);
 context-preview	model_view.cpp setContextMenuPolicy(Qt::PreventContextMenu);
 context-preview	model_panel.cpp axisMenu = new QMenu(up);
 separate	inspector.cpp host = new QWidget(window, external ? Qt::Window : Qt::Widget);
-separate	inspector.cpp host->setWindowTitle(external ? tr("%1 — AM").arg(catalog->model->row(index).title) : tr("Asset viewer"));
+separate	inspector.cpp host->setWindowTitle(external ? tr("%1 — AM").arg(catalog->model->row(index).title) : tr("Asset Viewer"));
 separate	inspector.cpp screen->setWindowTitle(tr("%1 — AM").arg(title));
 details	inspector.cpp pages->addWidget(empty);
 details	inspector.cpp pages->addWidget(body);
@@ -75,13 +74,12 @@ center	job_center.cpp JobCenter::JobCenter(MainWindow* parent) : QDialog(parent,
 center	job_center.cpp auto* menu = new QMenu(actions);
 center	job_center.cpp setWindowTitle(tr("Job Center"));
 context-jobTable	job_center.cpp tree->setContextMenuPolicy(Qt::CustomContextMenu);
-folderMissing	job_center.cpp QMessageBox::warning(this, tr("Job Center"), tr("The result folder is unavailable."));
-noMatches	job_center.cpp QMessageBox::information(this, tr("Job Center"), tr("No matching assets are available in the catalog."));
+folderMissing	job_center.cpp rules::Question box(this, "folderMissing", tr("Job Center"), message, {}, {}, tr("Close"));
+noMatches	job_center.cpp rules::Question box(this, "noMatches", tr("Job Center"), tr("No matching assets are available in the catalog."), {}, {}, tr("Close"));
 technical	job_center.cpp auto* dialog = new QDialog(this);
-technical	job_center.cpp dialog->setWindowTitle(tr("Technical details"));
+technical	job_center.cpp dialog->setWindowTitle(tr("Technical Details"));
 context-jobs	job_center.cpp dockList->setContextMenuPolicy(Qt::CustomContextMenu);
-noFinished	job_center.cpp QMessageBox::information(this, tr("Job Center"), tr("There are no finished jobs to clear."));
-wait	job_center.cpp setWindowTitle(title.isEmpty() ? tr("Closing when jobs finish") : title);
+wait	job_center.cpp setWindowTitle(title.isEmpty() ? tr("Closing When Jobs Finish") : title);
 wait	job_center.hpp class JobWaitDialog final : public QDialog {
 center	job_center.hpp class JobCenter final : public QDialog {
 native	libraries.cpp if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, expectedId.empty() ? tr("Connect Library") : tr("Locate Library"));
@@ -118,7 +116,7 @@ applicationPicker	applications.cpp setWindowTitle(choose ? tr("Choose Applicatio
 applicationTypes	applications.hpp class Types final : public QDialog {
 applicationTypes	applications.cpp setWindowTitle(name.isEmpty() ? tr("File Types") : tr("File Types: %1").arg(name));
 replaceFirst	applications.cpp if (!rules::ask(this, "replaceFirst", tr("Change First Application"),
-settingsGeneral	settings.cpp pages->addWidget(page);
+settingsGeneral	settings.cpp pages->addWidget(area);
 replaceTag	edit_form.hpp class Form final : public QDialog {
 addField	edit_form.hpp setWindowTitle(title);
 Tags	tag_manager.cpp setWindowTitle(tr("Manage Tags & Categories"));
@@ -136,14 +134,14 @@ optionMenu	tag_manager.cpp options->setContextMenuPolicy(Qt::CustomContextMenu);
 removeField	tag_manager.cpp if (!rules::ask(this, "removeField", tr("Remove Definition"),
 deprecate	tag_manager.cpp if (!rules::ask(this, "deprecate", tr("Deprecate Option"),
 Tags	tag_manager.hpp class TagManager final : public QDialog {
-start	window.cpp setWindowTitle(tr("Asset catalog"));
+start	window.cpp setWindowTitle(tr("Asset Catalog"));
 navigation	window.cpp auto* dock = new QDockWidget(title, this);
 navigation	window.cpp auto* navigation = addPanel("navigation", tr("Navigation"), Qt::LeftDockWidgetArea);
 preview	window.cpp auto* preview = addPanel("preview", tr("Preview"), Qt::RightDockWidgetArea);
 files	window.cpp auto* files = addPanel("files", tr("Files"), Qt::RightDockWidgetArea);
 details	window.cpp auto* details = addPanel("details", tr("Details"), Qt::RightDockWidgetArea);
 jobs	window.cpp auto* jobs = addPanel("jobs", tr("Jobs"), Qt::BottomDockWidgetArea);
-safe	window.cpp if (options.safe) setWindowTitle(tr("Asset catalog — Safe mode"));
+safe	window.cpp if (options.safe) setWindowTitle(tr("Asset Catalog — Safe Mode"));
 navigation	window.cpp bindContextMenu(navigation, {Context::none, {}});
 details	window.cpp bindContextMenu(details, {Context::none, {}});
 jobs	window.cpp bindContextMenu(jobs, {Context::none, {}});
@@ -184,7 +182,7 @@ saveWorkspace	window_rules.hpp class NameDialog final : public QDialog {
 groupMenu	query_builder.cpp auto* menu = new QMenu(groups);
 sizeMenu	search.cpp auto* sizeMenu = new QMenu(sizes);
 openLibraryError	window.cpp auto* box = new rules::Question(this, "openLibraryError", tr("Cannot Open Library"), result.error, notes,
-openError	window.cpp QMessageBox info(QMessageBox::Warning, box->windowTitle(), reason, QMessageBox::Ok, box);
+openError	window.cpp rules::Question info(parent, "libraryErrorDetails", tr("Cannot Open Library"), tr("Error Details"), {}, {}, tr("Close"));
 bulk	edit_dialog.cpp form.setWindowTitle(Inspector::tr("Edit %1 Assets").arg(count));
 editor	editor_window.cpp if (n > 1 && !rules::ask(this, "editorDiscardQuestion", Inspector::tr("Discard Changes"),
 editor	inspector.cpp auto* menu = new QMenu(more);

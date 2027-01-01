@@ -237,9 +237,7 @@ struct Inspector::EditorWindow final : QWidget {
       auto* box = new QVBoxLayout(group);
       rules::applySpacing(box, rules::gap);
       if (!groups.isEmpty()) {
-        auto* divider = new QFrame;
-        divider->setFrameShape(QFrame::HLine);
-        form->addWidget(divider);
+        form->addWidget(rules::divider());
       }
       form->addWidget(group);
       groups.insert(id, box);

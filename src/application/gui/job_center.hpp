@@ -69,6 +69,7 @@ struct JobSnapshot {
 };
 am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path&, const QString&, bool safe,
                                                   std::shared_ptr<JobSourceNames>);
+bool hasClearableJobs(const JobSnapshot&);
 JobRow describeJob(const am::contracts::JobRecord&, QString source = {});
 
 class JobWaitDialog final : public QDialog {
@@ -135,6 +136,7 @@ class JobCenter final : public QDialog {
   QTimer scheduleTimer;
   bool checkingBackup = false;
   bool starting = false, again = false;
+  void updateClear();
   void clearFinished();
   JobSnapshot rows;
   quint64 eventNumber = 0;

@@ -1,6 +1,6 @@
 # Jobs
 
-[Creating an Asset and changing files](files.md#new-asset) run as jobs. Cancel during **Checking files…** to stop before queueing. Once queued, use Jobs. Technical details lists the source files.
+[Creating an Asset and changing files](files.md#new-asset) run as jobs. Cancel during **Checking files…** to stop before queueing. Once queued, use Jobs. **Technical Details…** lists the source files.
 
 Open **View → Panels → Jobs** to toggle the panel. Choose **Jobs → Show Pending Decisions** or press **Ctrl+J** to bring it into view. The panel is as tall as its rows. Drag its upper border to limit the height. The dock lists questions first, followed by running jobs and the queue. Click the progress text on the status bar to return here. Right-click a job for the actions available in its current state. Hover over a shortened title to read it in full.
 
@@ -93,6 +93,6 @@ Manually paused jobs wait for **Resume**. Questions still require an answer. Per
 
 Under **File → Settings… → General**, set **Keep finished jobs** to a number of days. The default is 30 days. Choose **Always** to turn off automatic cleanup. Automatic cleanup runs when the library is opened for writing during a session. Failed jobs and jobs with individual errors stay until you remove them.
 
-**Clear Finished…** shows a count before removing successful and cancelled jobs early. Imports and jobs with errors are kept. **More → Remove from History…** removes a finished job and its children. Saved Assets and files stay in place.
+**Clear Finished…** shows a count before removing successful and cancelled jobs early. Imports and jobs with errors are kept. The button is disabled when there is nothing to clear. The count covers all eligible jobs, including those hidden by a filter. **More → Remove from History…** removes a finished job and its children. Saved Assets and files stay in place.
 
 **Removing an import forgets the plan. Running that plan again can create duplicate Assets.** Older imports are hidden from History by default so the library can still recognize a completed plan.

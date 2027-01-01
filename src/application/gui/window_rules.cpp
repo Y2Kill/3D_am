@@ -3,6 +3,10 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QHeaderView>
+#include <QTableView>
+#include <QTreeView>
+#include <QClipboard>
+#include <QPlainTextEdit>
 #include <QStyleHints>
 #include <QProxyStyle>
 #include <QPainter>
@@ -127,6 +131,13 @@ void drawFocus(QPainter* painter, const QRect& rect, const QColor& color, int ra
 void styleView(QWidget* widget) {
   auto* view = qobject_cast<QAbstractItemView*>(widget);
   if (!view || qobject_cast<QHeaderView*>(view) || view->window()->windowType() == Qt::Popup) return;
+  QHeaderView* header = nullptr;
+  if (auto* table = qobject_cast<QTableView*>(view)) header = table->horizontalHeader();
+  if (auto* tree = qobject_cast<QTreeView*>(view)) header = tree->header();
+  if (header) {
+    header->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    header->setHighlightSections(false);
+  }
   auto* current = dynamic_cast<ItemStyle*>(view->style());
   if (highContrast()) {
     if (current) {
@@ -228,13 +239,17 @@ void applySpacing(QLayout* layout, int inset) {
   layout->setContentsMargins(inset, inset, inset, inset);
   layout->setSpacing(gap);
 }
+QFrame* divider() {
+  auto* separator = new QFrame;
+  separator->setFrameShape(QFrame::HLine);
+  separator->setForegroundRole(QPalette::Mid);
+  return separator;
+}
+
 void addSection(QVBoxLayout* layout, const QString& title, const QString& hint) {
   if (layout->count()) {
     layout->addSpacing(margin - gap);
-    auto* separator = new QFrame;
-    separator->setFrameShape(QFrame::HLine);
-    separator->setForegroundRole(QPalette::Mid);
-    layout->addWidget(separator);
+    layout->addWidget(divider());
     layout->addSpacing(margin - gap);
   }
   layout->addWidget(line(title, true));
@@ -280,13 +295,29 @@ Question::Question(QWidget* parent, QString id, QString title, QString prompt, Q
     connect(button, &QPushButton::clicked, this, [this, result] { done(result); });
     return button;
   };
-  primary = add(action, "questionAction", QDialogButtonBox::AcceptRole, 1);
+  primary = action.isEmpty() ? nullptr : add(action, "questionAction", QDialogButtonBox::AcceptRole, 1);
   if (!other.isEmpty()) alternative = add(other, "questionOther", QDialogButtonBox::ActionRole, 2);
   cancelButton = add(cancel.isEmpty() ? tr("Cancel") : cancel, "questionCancel", QDialogButtonBox::RejectRole, 0);
-  auto* selected = initial == Primary ? primary : initial == Alternative ? alternative : cancelButton;
+  auto* selected = initial == Primary && primary ? primary :
+                   initial == Alternative && alternative ? alternative : cancelButton;
   selected->setDefault(true);
   selected->setFocus();
   setNotes(notes);
+}
+
+void Question::addDetails(const QString& details) {
+  auto* view = new QPlainTextEdit;
+  view->setReadOnly(true);
+  view->setAccessibleName(tr("Details"));
+  view->setPlainText(details);
+  static_cast<QVBoxLayout*>(layout())->insertWidget(1, view);
+  auto* copy = choices->addButton(tr("Copy"), QDialogButtonBox::ActionRole);
+  copy->setAutoDefault(false);
+  connect(copy, &QPushButton::clicked, this, [view, copy] {
+    QApplication::clipboard()->setText(view->toPlainText());
+    copy->setText(tr("Copied"));
+  });
+  sizeToContents(*this, formWidth);
 }
 
 QCheckBox* Question::addCheckBox(const QString& caption) {

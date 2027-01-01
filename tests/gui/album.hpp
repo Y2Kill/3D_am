@@ -229,6 +229,16 @@ struct Album {
         restore();
         resize(size);
         QCOMPARE(window->size(), size);
+        if (key == "table" && state != "empty") {
+          // The resize schedules the catalog's viewport timer. Wait for the
+          // real fit instead of taking the first frame at the old width.
+          auto* table = widget->findChild<QTableView*>("table");
+          QVERIFY(table && table->isVisible());
+          auto* header = table->horizontalHeader();
+          QTRY_VERIFY2_WITH_TIMEOUT(header->length() == table->viewport()->width(),
+              qPrintable(QString("window=%1 header=%2 viewport=%3 title=%4").arg(size.width())
+                  .arg(header->length()).arg(table->viewport()->width()).arg(header->sectionSize(0))), 90000);
+        }
         frame(QString::number(size.width()));
       }
     }

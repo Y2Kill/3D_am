@@ -1,5 +1,6 @@
 #include "translations.hpp"
 #include "window_rules.hpp"
+#include <QActionGroup>
 #include "separate_window.hpp"
 #include "inspector.hpp"
 #include "source_input.hpp"
@@ -93,7 +94,7 @@ void copyMenu(QWidget* widget, QString text) {
   QObject::connect(widget, &QWidget::customContextMenuRequested, widget, [widget, text](QPoint p) {
     auto* menu = new QMenu(widget);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->addAction(Inspector::tr("Copy value"), [text] { QApplication::clipboard()->setText(text); });
+    menu->addAction(Inspector::tr("Copy Value"), [text] { QApplication::clipboard()->setText(text); });
     menu->popup(widget->mapToGlobal(p));
   });
 }
@@ -372,17 +373,23 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
     auto* label = plain(hint);
     label->setAlignment(Qt::AlignCenter);
     box->addWidget(label);
-    auto* help = new QPushButton(tr("Press F1 for help."), empty);
-    help->setObjectName("panelHelp");
-    help->setFlat(true);
-    auto font = help->font();
-    font.setUnderline(true);
-    help->setFont(font);
-    connect(help, &QPushButton::clicked, this, [this, host] { window->showHelp(helpTopic(host)); });
-    box->addWidget(help, 0, Qt::AlignHCenter);
+    const auto helpText = tr("Press F1 for help.");
+    if (body == preview) {
+      auto* help = new QPushButton(helpText, empty);
+      help->setObjectName("panelHelp");
+      help->setFlat(true);
+      auto font = help->font();
+      font.setUnderline(true);
+      help->setFont(font);
+      connect(help, &QPushButton::clicked, this, [this, host] { window->showHelp(helpTopic(host)); });
+      box->addWidget(help, 0, Qt::AlignHCenter);
+    } else {
+      empty->setFocusPolicy(Qt::StrongFocus);
+      empty->setAccessibleName(hint);
+    }
     box->addStretch();
-    connect(pages, &QStackedWidget::currentChanged, host, [host, hint, help](int index) {
-      host->setAccessibleDescription(index == 0 ? hint + " " + help->text() : QString{});
+    connect(pages, &QStackedWidget::currentChanged, host, [host, hint, helpText](int index) {
+      host->setAccessibleDescription(index == 0 ? hint + " " + helpText : QString{});
     });
     pages->addWidget(empty);
     pages->addWidget(body);
@@ -409,7 +416,7 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
     if (heading->text().isEmpty()) return;
     auto* popup = new QMenu(heading);
     popup->setAttribute(Qt::WA_DeleteOnClose);
-    popup->addAction(tr("Copy value"), [text = heading->text()] { QApplication::clipboard()->setText(text); });
+    popup->addAction(tr("Copy Value"), [text = heading->text()] { QApplication::clipboard()->setText(text); });
     popup->popup(heading->mapToGlobal(at));
   });
   auto font = heading->font();
@@ -828,11 +835,13 @@ void Inspector::menu(QWidget* target, QPoint at, bool title) {
     fit->setCheckable(true);
     fit->setChecked(canvas->fit);
     auto* backgrounds = popup->addMenu(tr("Background"));
+    auto* choices = new QActionGroup(backgrounds);
     const QStringList labels{tr("Theme"), tr("Dark"), tr("Light"), tr("Checkerboard")};
     int i = 0;
     for (auto id : {"theme", "dark", "light", "checkerboard"}) {
       auto* action = backgrounds->addAction(labels[i++], this, [this, id] { appearance(id, canvas->fit); });
       action->setCheckable(true);
+      choices->addAction(action);
       action->setChecked(canvas->background == id);
     }
     popup->addSeparator();
@@ -1038,8 +1047,8 @@ void Inspector::fileMenu(QPoint pos) {
       action->setToolTip(coverHint(chosen));
       popup->addSeparator();
     }
-    popup->addAction(tr("Copy name"), [v = get(f, "original_name")] { QApplication::clipboard()->setText(v); });
-    popup->addAction(tr("Copy path"), [v = get(f, "original_path")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(tr("Copy Name"), [v = get(f, "original_name")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(tr("Copy Path"), [v = get(f, "original_path")] { QApplication::clipboard()->setText(v); });
     popup->addAction(tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
     popup->addSeparator();
   }
@@ -1466,10 +1475,10 @@ void Inspector::render(const Json& doc) {
       box->addWidget(plain(caption));
       if (am::repository::unconfirmed_source(am::metadata::Json(source)))
         box->addWidget(plain(tr("From folder name · not confirmed")));
-      if (!url.isEmpty()) showAddress(box, tr("Open link"), url);
+      if (!url.isEmpty()) showAddress(box, tr("Open Link"), url);
     }
   });
-  section("fields", tr("Custom fields"), [&](auto* box) { addRows(box, "fields"); });
+  section("fields", tr("Custom Fields"), [&](auto* box) { addRows(box, "fields"); });
   section("origin", tr("Origin"), [&](auto* box) {
     for (auto& input : field(doc, "inputs"))
       for (auto& object : field(input, "objects")) propertyRow(box, tr("Original name"), get(object, "name"), false, true);
@@ -1484,7 +1493,7 @@ void Inspector::render(const Json& doc) {
     connect(detailsCover, &QPushButton::clicked, this, &Inspector::setCurrentCover);
     box->addWidget(detailsCover);
   });
-  section("missing", tr("Not filled in (%1)").arg(missing.size()), [&](auto* box) {
+  section("missing", tr("Not Filled In (%1)").arg(missing.size()), [&](auto* box) {
     for (const auto& entry : missing) {
       auto* add = new QPushButton(tr("+ %1").arg(entry.title));
       add->setObjectName("fill-" + entry.key);
@@ -1798,7 +1807,7 @@ void Inspector::populate(Json doc) {
     auto kind = get(f, "kind");
     const auto name = visibleName(get(f, "original_name"));
     const auto bytes = get(f, "size_bytes").toULongLong();
-    auto* item = new FileItem(files, {name, get(f, "display_type"), dataSizeText(double(bytes))});
+    auto* item = new FileItem(files, {name, get(f, "display_type").toUpper(), dataSizeText(double(bytes))});
     item->setData(0, Qt::UserRole + 1, get(f, "id"));
     item->setData(2, Qt::UserRole, bytes);
     item->setToolTip(2, tr("%1 bytes").arg(QLocale().toString(bytes)));
@@ -2235,7 +2244,7 @@ void Inspector::showViewer(bool external, int index, const QString& selected, In
             [list = catalog->model](QObject* overlay) { list->prioritizeView(overlay, false); });
   }
 #endif
-  host->setWindowTitle(external ? tr("%1 — AM").arg(catalog->model->row(index).title) : tr("Asset viewer"));
+  host->setWindowTitle(external ? tr("%1 — AM").arg(catalog->model->row(index).title) : tr("Asset Viewer"));
   host->setAccessibleName(host->windowTitle());
   host->setAttribute(Qt::WA_DeleteOnClose);
   host->setAutoFillBackground(true);

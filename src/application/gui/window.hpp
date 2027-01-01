@@ -73,6 +73,7 @@ struct Binding {
   bool custom = false, conflict = false;
 };
 using Bindings = std::map<std::string, Binding>;
+std::vector<const am::contracts::Command*> menuOrder(std::vector<const am::contracts::Command*> commands, bool table);
 QString commandPath(const am::contracts::Command& command, bool table, QString title = {});
 Bindings resolveKeys(const std::vector<const am::contracts::Command*>& commands,
                      const std::map<std::string, std::string>& keys);
@@ -169,6 +170,8 @@ private:
   QPushButton* startOpen = nullptr;
   QHBoxLayout* startActions = nullptr;
   void arrangeStart();
+  void showErrorDetails(QWidget* parent);
+  void updateLibraryLabel();
   void showOpenError(const Snapshot&, const QString& path);
   QLabel* librariesHeading = nullptr;
   void showStartPage(const QString& text);

@@ -404,7 +404,7 @@ void categoryTree(QVBoxLayout* box, const Values& choices, const J& current, Ass
   tree->setAccessibleName(Inspector::tr("Category paths"));
   tree->setMinimumWidth(0);
   tree->setMaximumHeight(filter->sizeHint().height() * 7);
-  auto* toggle = button(compact ? Inspector::tr("Choose…") : Inspector::tr("Choose categories…"), "chooseCategory", [=] {
+  auto* toggle = button(compact ? Inspector::tr("Choose…") : Inspector::tr("Choose Categories…"), "chooseCategory", [=] {
     tree->setVisible(tree->isHidden());
     if (tree->isVisible()) tree->setFocus();
   });
@@ -682,7 +682,7 @@ void showAddress(QVBoxLayout* box, QString label, QString url) {
   open->setFont(font);
   QObject::connect(open, &QPushButton::clicked, open, [target] { QDesktopServices::openUrl(target); });
   line->addWidget(open);
-  auto* copy = new QPushButton(Inspector::tr("Copy link"));
+  auto* copy = new QPushButton(Inspector::tr("Copy Link"));
   copy->setObjectName("copyLink");
   copy->setToolTip(plainTip(url));
   copy->setAccessibleDescription(url);
@@ -833,7 +833,7 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     connect(target, &QWidget::customContextMenuRequested, target, [target, value](QPoint p) {
       auto* menu = new QMenu(target);
       menu->setAttribute(Qt::WA_DeleteOnClose);
-      menu->addAction(tr("Copy value"), [value] { QApplication::clipboard()->setText(value); });
+      menu->addAction(tr("Copy Value"), [value] { QApplication::clipboard()->setText(value); });
       menu->popup(target->mapToGlobal(p));
     });
   };
@@ -860,7 +860,7 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     for (const auto& item : entry.value) {
       const auto url = display(item.at("url"));
       list->addWidget(label(display(item.at("rel")) + " · " + addressText(url)));
-      showAddress(list, tr("Open link"), url);
+      showAddress(list, tr("Open Link"), url);
     }
     if (headed) header->insertWidget(0, rows, 1);
     else layout->addWidget(rows);
@@ -1129,7 +1129,7 @@ EditorInputs* Inspector::fieldEditor(QVBoxLayout* box, const Detail& entry, bool
     for (const auto& item : entry.value)
       if (std::none_of(entry.original.begin(), entry.original.end(), [&](const J& v) { return v.at("id") == item.at("id"); }))
         append(item, false);
-    auto* add = button(tr("Add source"), "addSource", [=] {
+    auto* add = button(tr("Add Source"), "addSource", [=] {
       append(J::object(), false)->name->setFocus();
       changed();
     });
@@ -1665,11 +1665,11 @@ void Inspector::selectionEditor(const Json& selection) {
             break;
           }
       }
-      auto what = r.action == "add" ? tr("Add to missing") : r.action == "remove" ? tr("Remove from all") :
+      auto what = r.action == "add" ? tr("Add to Missing") : r.action == "remove" ? tr("Remove from All") :
                   r.action == "clear" ? tr("Clear") : r.action == "set" ? tr("Set") : q(r.action);
       if (r.group == "meta" && r.args.value("field", "") == "sources") {
         const auto op = r.args.contains("add") ? "add" : r.args.contains("remove") ? "remove" : "confirm";
-        what = r.args.contains("add") ? tr("Add source") : r.args.contains("remove") ? tr("Remove source") : tr("Confirm source");
+        what = r.args.contains("add") ? tr("Add Source") : r.args.contains("remove") ? tr("Remove Source") : tr("Confirm Source");
         value = sourceText(J(r.args.at(op)));
       } else if (r.group == "meta") {
         for (auto op : {"add", "remove"}) if (r.args.contains(op)) {
@@ -1776,7 +1776,7 @@ void Inspector::selectionEditor(const Json& selection) {
   auto* sourceActions = new ChipLayout(box, false);
   sourceActions->parentWidget()->setObjectName("sourceActions");
   for (std::string op : {"add", "remove", "confirm"}) {
-    const auto title = op == "add" ? tr("Add source") : op == "remove" ? tr("Remove source") : tr("Confirm source");
+    const auto title = op == "add" ? tr("Add Source") : op == "remove" ? tr("Remove Source") : tr("Confirm Source");
     auto* action = button(title, "source-" + q(op), [=] {
       const auto issue = source->validate();
       reason->setText(issue);

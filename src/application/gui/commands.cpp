@@ -36,7 +36,6 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QStyle>
 #include <QToolBar>
 #include <QToolButton>
@@ -166,6 +165,15 @@ QString commandPath(const Command& command, bool table, QString title) {
   return path + " / " + parts.join('&');
 }
 
+std::vector<const Command*> menuOrder(std::vector<const Command*> commands, bool table) {
+  std::stable_sort(commands.begin(), commands.end(), [table](const Command* a, const Command* b) {
+    const auto left = mainRank(a), right = mainRank(b);
+    if (left != right) return left < right;
+    return commandPath(*a, table).compare(commandPath(*b, table), Qt::CaseInsensitive) < 0;
+  });
+  return commands;
+}
+
 Bindings resolveKeys(const std::vector<const Command*>& commands,
                      const std::map<std::string, std::string>& keys) {
   Bindings result;
@@ -230,7 +238,7 @@ void MainWindow::registerCommands() {
       [this] { jobsWindow->applySelection("resume"); }, Context::library);
   add("jobs.cancel", jobs, QT_TRANSLATE_NOOP("WindowCommands", "Cancel"), "",
       [this] { jobsWindow->applySelection("cancel"); }, Context::library);
-  add("jobs.remove", jobs, QT_TRANSLATE_NOOP("WindowCommands", "Remove from history"), "",
+  add("jobs.remove", jobs, QT_TRANSLATE_NOOP("WindowCommands", "Remove from History…"), "",
       [this] { jobsWindow->applySelection("remove"); }, Context::library);
   add("library.verify", library, QT_TRANSLATE_NOOP("WindowCommands", "&Verify"), "",
       [this] { jobsWindow->verify(); }, Context::library);
@@ -310,10 +318,7 @@ void MainWindow::registerCommands() {
   add("file.remember", file, QT_TRANSLATE_NOOP("WindowCommands", "Remember Current Library"), "",
       [this] { rememberLibrary(); }, Context::library);
   add("file.error", file, QT_TRANSLATE_NOOP("WindowCommands", "Error Details…"), "", [this] {
-    QMessageBox box(QMessageBox::Warning, tr("Cannot open library"), errorText, QMessageBox::Ok, this);
-    box.setTextFormat(Qt::PlainText);
-    box.setDetailedText(errorDetails);
-    box.exec();
+    showErrorDetails(this);
   });
   QKeySequence preferences(QKeySequence::Preferences);
 #ifdef Q_OS_WIN
@@ -421,7 +426,7 @@ void MainWindow::registerCommands() {
     query.addQueryItem("os", feedbackSystem());
     url.setQuery(query);
     if (!QDesktopServices::openUrl(url))
-      statusBar()->showMessage(tr("Could not open the browser. Use Help → Copy Report Template."));
+      statusBar()->showMessage(tr("Could not open the browser. Use Help → Copy Report Template."), rules::instructionMs);
   };
   add("help.bug", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "&Report a Bug…"), "",
       [feedback] { feedback("bug.yml"); });
@@ -430,7 +435,7 @@ void MainWindow::registerCommands() {
   add("help.copyReport", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "&Copy Report Template"), "", [this] {
     QApplication::clipboard()->setText(tr("AM version: %1\nOS: %2\n\nSteps:\n\nExpected:\n\nActual:\n")
                                           .arg(QString::fromLatin1(am::kAppVersion), feedbackSystem()));
-    statusBar()->showMessage(tr("Report copied to the clipboard."), 5000);  // Hypothesis: notification duration.
+    statusBar()->showMessage(tr("Report copied to the clipboard."), rules::notificationMs);
   });
   add("help.about", helpMenu, QT_TRANSLATE_NOOP("WindowCommands", "&About…"), "",
       [this] {
@@ -679,9 +684,20 @@ void MainWindow::refresh() {
     const auto& row = catalog->model->row(catalog->selection->selection().first().top());
     change->setText(tr("Make &Library Current and Edit — %1").arg(QString(row.libraryName).replace("&", "&&")));
   }
-  for (auto id : {"asset.edit_details", "asset.bulk", "asset.trash", "asset.restore", "asset.purge"}) {
-    actions.at(id)->setVisible(!one);
-    actions.at(id)->setToolTip(foreign ? tr("Select assets from the current library only.") : QString());
+  const bool bin = catalog->searchBar->query.value("trash", "exclude") == "only";
+  const bool showDeleted = !one && (count ? trash : bin);
+  const bool showLive = !one && (count ? live : !bin);
+  actions.at("asset.edit_details")->setVisible(!one);
+  actions.at("asset.bulk")->setVisible(count >= 2 && !bin && !trash);
+  actions.at("asset.trash")->setVisible(showLive);
+  actions.at("asset.restore")->setVisible(showDeleted);
+  actions.at("asset.purge")->setVisible(showDeleted);
+  for (auto id : {"asset.bulk", "asset.trash", "asset.restore", "asset.purge"}) {
+    const auto reason = !count ? tr("Select an asset first.") :
+                        foreign ? tr("Select assets from the current library only.") :
+                        trash && !bin ? tr("Open Trash to work with deleted assets.") :
+                        !available(id) ? tr("Library changes are currently unavailable.") : QString();
+    actions.at(id)->setToolTip(reason);
   }
   actions.at("asset.bulk")->setText(count > 1 ? tr("&Edit %1 Assets…").arg(count) :
                                   label(commands.find("asset.bulk")->title));
@@ -697,9 +713,9 @@ void MainWindow::refresh() {
     if (show) parent->insertAction(before ? actions.at(before) : nullptr, item);
     else parent->removeAction(item);
   };
-  place("Asset", "asset.restore", trash);
-  place("Asset", "asset.purge", trash);
-  place("Asset", "asset.trash", live || !count, trash ? "asset.restore" : nullptr);
+  place("Asset", "asset.restore", showDeleted);
+  place("Asset", "asset.purge", showDeleted);
+  place("Asset", "asset.trash", showLive, showDeleted ? "asset.restore" : nullptr);
   place("Library", "search.formats", available("search.formats"), "library.backup");
   int preset = 0;
   for (auto id : {"size.small", "size.medium", "size.large"}) {
@@ -737,7 +753,8 @@ void MainWindow::refresh() {
     if (command->id == "asset.add_files") action->setToolTip(fileActions->reason(fileActions->activePane()));
     if (command->id == "asset.set_cover") action->setToolTip(catalog->inspector->coverHint());
     if (command->id == "asset.edit_details")
-      action->setToolTip(catalog->inspector->editHint());
+      action->setToolTip(foreign && !one ? tr("Select assets from the current library only.") :
+                                   catalog->inspector->editHint());
     if (options.safe && (command->id.starts_with("edit.") || bulkCommand(command->id)))
       action->setToolTip(tr("Safe mode: library changes are disabled."));
     if (command->id == "search.save" && !options.safe)
@@ -840,7 +857,8 @@ void MainWindow::paletteDialog() {
   list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   layout->addWidget(filter);
   layout->addWidget(list);
-  for (const auto* command : commands.for_context(contexts(hasLibrary(), catalog->selectionCount()))) {
+  auto candidates = commands.for_context(contexts(hasLibrary(), catalog->selectionCount()));
+  for (const auto* command : menuOrder(std::move(candidates), catalog->isTable())) {
     const auto* action = actions.at(command->id);
     if (!action->isEnabled()) continue;
     const auto path = commandPath(*command, catalog->isTable(), action->text());

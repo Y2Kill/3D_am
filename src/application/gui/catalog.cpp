@@ -863,6 +863,8 @@ bool Catalog::restore(const app::Workspace& space, bool strict) {
     if (!space.table_header.empty()) window->warn(tr("Cannot restore table columns. Using defaults."));
   }
   table->setColumnHidden(Model::Library, searchBar->query.value("scope", "library") != "all");
+  // Qt restores alignment and selection highlighting together with widths.
+  rules::styleView(table);
   adaptive->automatic = !restored;
   fields = space.cards;
   heightChoice = height;
@@ -1110,7 +1112,7 @@ void Catalog::page(int first) {
 void Catalog::updateStatus() {
   if (root.isEmpty()) { status->clear(); return; }
   const bool trash = searchBar->query.value("trash", "exclude") == "only";
-  window->libraryLabel->setVisible(!trash);
+  window->updateLibraryLabel();
   auto total = model->total() < 0 ? model->total() == -1 ? tr("counting…") : tr("Count unavailable")
                                   : QLocale().toString(model->total());
   if (job != Idle) {
@@ -1282,7 +1284,7 @@ void Catalog::columns(QPoint at) {
       else h->setSectionHidden(i, !enabled);
     });
   }
-  auto* heights = menu->addMenu(tr("Row height"));
+  auto* heights = menu->addMenu(tr("Row Height"));
   auto* group = new QActionGroup(heights);
   const auto labels = heightLabels();
   for (int i = 0; i < labels.size(); ++i) {
@@ -1305,7 +1307,16 @@ void Catalog::menu(QAbstractItemView* v, QPoint point) {
   menu->setAttribute(Qt::WA_DeleteOnClose);
   menu->setToolTipsVisible(true);
   menu->setObjectName("assetMenu");
-  if (idx.isValid()) menu->addActions(window->catalogActions);
+  if (idx.isValid()) {
+    QAction* separator = nullptr;
+    for (auto* item : window->catalogActions) {
+      if (item->isSeparator()) { separator = item; continue; }
+      if (!item->isVisible()) continue;
+      if (separator && !menu->isEmpty()) menu->addAction(separator);
+      separator = nullptr;
+      menu->addAction(item);
+    }
+  }
   else menu->addAction(window->actions.at("asset.new"));
   menu->popup(surface->mapToGlobal(point));
 }

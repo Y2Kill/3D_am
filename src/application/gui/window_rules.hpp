@@ -7,6 +7,7 @@
 #include <functional>
 
 class QCheckBox;
+class QFrame;
 class QLabel;
 class QVBoxLayout;
 class QLineEdit;
@@ -34,6 +35,9 @@ class ToggleButton final : public QToolButton {
 inline constexpr int questionWidth = 400, formWidth = 560, workWidth = 900;
 inline constexpr int margin = 16, gap = 8;
 void applySpacing(QLayout*, int inset = margin);
+// Hypotheses in milliseconds. Instructions need more reading time.
+inline constexpr int notificationMs = 5000, instructionMs = 15000;
+QFrame* divider();
 void addSection(QVBoxLayout*, const QString& title, const QString& hint = {});
 QLabel* emptyHint(QWidget* viewport, const QString& message);
 void displayPath(QLineEdit*);
@@ -46,13 +50,14 @@ public:
   enum Default { Cancel, Primary, Alternative };
   Question(QWidget*, QString id, QString title, QString prompt, QStringList notes, QString action,
            QString cancel = {}, Default initial = Cancel, QString other = {});
+  void addDetails(const QString& details);
   QCheckBox* addCheckBox(const QString& caption);
   void setNotes(const QStringList&);
   QString text() const;
   QPushButton *primary, *cancelButton, *alternative = nullptr;
   QDialogButtonBox* choices;
   QPushButton* defaultButton() const {
-    if (primary->isDefault()) return primary;
+    if (primary && primary->isDefault()) return primary;
     return alternative && alternative->isDefault() ? alternative : cancelButton;
   }
 private:

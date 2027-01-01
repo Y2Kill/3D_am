@@ -103,9 +103,7 @@ BackupDialog::BackupDialog(MainWindow* w) : QDialog(w), window(w) {
   check->setObjectName("backupCheck");
   form->addWidget(trash);
   form->addWidget(check);
-  auto* divider = new QFrame;
-  divider->setFrameShape(QFrame::HLine);
-  form->addWidget(divider);
+  form->addWidget(rules::divider());
   auto* frequency = new QHBoxLayout;
   automatic = new QCheckBox(tr("Back up &automatically every"));
   automatic->setObjectName("backupAutomatic");

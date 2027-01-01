@@ -23,7 +23,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -485,9 +484,12 @@ void JobCenter::apply(const Snapshot& snap, bool poll) {
   }
   windowReady = window->hasLibrary();
   blocked = reason;
-  clear->setEnabled(writable() && !pending);
-  notice->setText(blocked);
-  notice->setVisible(!blocked.isEmpty());
+  // A poll requested by dispatch can arrive just after the empty preview.
+  // Keep its explanation until the next eligible job or a change of library.
+  if (!poll || !blocked.isEmpty() || notice->text() != tr("There are no finished jobs to clear.")) {
+    notice->setText(blocked);
+    notice->setVisible(!blocked.isEmpty());
+  }
   for (auto it = fresh.entries.begin(); it != fresh.entries.end(); ++it) {
     auto last = rows.entries.constFind(it.key());
     if (last != rows.entries.cend() && it->job.state == State::running && it->job.attempt == last->job.attempt)
@@ -596,6 +598,7 @@ void JobCenter::refreshRows() {
     if (row.job.parent_id) children[text(*row.job.parent_id)].append(id);
     if (!row.group.isEmpty()) groups["@" + row.group].append(id);
   }
+  updateClear();
   updateDock();
   window->bulk->refreshRetry();
   emit recordsChanged();
@@ -1496,7 +1499,7 @@ void JobCenter::dispatch(Work action, std::function<void()> completed) {
   if (!writable() || pending || window->finishing) return;
   pending = true;
   updateDock();
-  clear->setEnabled(false);
+  updateClear();
   describe();
   commands.start([this, owner = window->owner, action = std::move(action), completed = std::move(completed)] {
     auto done = action(*owner);
@@ -1504,7 +1507,7 @@ void JobCenter::dispatch(Work action, std::function<void()> completed) {
       if (!window->owner || window->owner != source.lock() || !windowReady) return;
       pending = false;
       updateDock();
-      clear->setEnabled(writable());
+      updateClear();
       if (!done) window->warn(guiMessage(done.error()), done.error().message_id);
       if (!window->finishing) window->readLibrary(true);
       describe();
@@ -1524,16 +1527,21 @@ void JobCenter::result(const QString& key, bool errors) {
   if (!errors && (type == "library.backup" || type.starts_with("export."))) {
     auto path = type == "library.backup" ? row.result["path"].toString(row.params["to"].toString())
                                          : row.params["target_dir"].toString();
-    if (!QDir::isAbsolutePath(path) || !QDir(path).exists() || !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
-      QMessageBox::warning(this, tr("Job Center"), tr("The result folder is unavailable."));
+    if (!QDir::isAbsolutePath(path) || !QDir(path).exists() || !QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+      const auto message = tr("The result folder is unavailable.");
+      window->recordMessage(message, am::log::Level::warning);
+      rules::Question box(this, "folderMissing", tr("Job Center"), message, {}, {}, tr("Close"));
+      box.exec();
+    }
     return;
   }
   QSet<QString> ids;
   for (const auto& part : family(key)) ids.unite(errors ? rows.entries[part].errors : rows.entries[part].assets);
   if (ids.empty()) {
-    if (errors)
-      QMessageBox::information(this, tr("Job Center"), tr("No matching assets are available in the catalog."));
-    else
+    if (errors) {
+      rules::Question box(this, "noMatches", tr("Job Center"), tr("No matching assets are available in the catalog."), {}, {}, tr("Close"));
+      box.exec();
+    } else
       technical(primary(key));
     return;
   }
@@ -1545,7 +1553,7 @@ void JobCenter::technical(const QString& id) {
   const auto& j = rows.entries[id].job;
   auto* dialog = new QDialog(this);
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  dialog->setWindowTitle(tr("Technical details"));
+  dialog->setWindowTitle(tr("Technical Details"));
   dialog->setObjectName("jobTechnical");
   auto* layout = new QVBoxLayout(dialog);
   auto* view = new QPlainTextEdit;
@@ -1761,6 +1769,32 @@ std::function<std::string()> JobCenter::cutoff() const {
     return at.toString(Qt::ISODate).toStdString();
   };
 }
+// Match StateJobStore::clean_history on the full snapshot, before display
+// filtering and grouping. The historyEligibility test compares both paths.
+bool hasClearableJobs(const JobSnapshot& snapshot) {
+  const auto ready = [](const auto& job) {
+    return job_terminal(job.state) && job.finished_at && !job_result_has_errors(job);
+  };
+  QSet<QString> protectedRoots;
+  for (const auto& row : snapshot.entries)
+    if (row.job.parent_id && !ready(row.job)) protectedRoots.insert(text(*row.job.parent_id));
+  for (const auto& row : snapshot.entries)
+    if (!row.job.parent_id && row.job.type != "import.run" &&
+        !protectedRoots.contains(text(row.job.job_id)) && ready(row.job)) return true;
+  return false;
+}
+
+void JobCenter::updateClear() {
+  const bool any = hasClearableJobs(rows);
+  if (any && notice->text() == tr("There are no finished jobs to clear.")) {
+    notice->clear();
+    notice->hide();
+  }
+  clear->setEnabled(any && writable() && !pending);
+  clear->setToolTip(!any ? tr("There are no finished jobs to clear.") :
+                    pending ? tr("Wait for the current operation to finish.") : blocked);
+}
+
 void JobCenter::clearFinished() {
   if (!writable() || pending) return;
   auto selection = std::make_shared<std::vector<std::string>>();
@@ -1772,23 +1806,30 @@ void JobCenter::clearFinished() {
       },
       [this, selection] {
         if (selection->empty()) {
-          QMessageBox::information(this, tr("Job Center"), tr("There are no finished jobs to clear."));
+          notice->setText(tr("There are no finished jobs to clear."));
+          notice->show();
           return;
         }
         if (!rules::ask(this, "clearHistory", tr("Clear Finished Jobs"),
             tr("Remove %Ln finished jobs from history?", nullptr, int(selection->size())),
             tr("Imports and jobs with errors will stay."), tr("Remove"))) return;
         if (!writable()) { window->warn(blocked); return; }
-        dispatch([selection](app::WindowOwner& active) -> am::Result<void> {
+        auto empty = std::make_shared<bool>(false);
+        dispatch([selection, empty](app::WindowOwner& active) -> am::Result<void> {
           auto removed = active.clear_history(*selection, false);
           if (!removed) return removed.error();
+          *empty = *removed == 0;
           return {};
+        }, [this, empty] {
+          if (!*empty) return;
+          notice->setText(tr("There are no finished jobs to clear."));
+          notice->show();
         });
       });
 }
 JobWaitDialog::JobWaitDialog(QWidget* parent, QString title, QString pauseText) : QDialog(parent) {
   setObjectName("waitJobs");
-  setWindowTitle(title.isEmpty() ? tr("Closing when jobs finish") : title);
+  setWindowTitle(title.isEmpty() ? tr("Closing When Jobs Finish") : title);
   setModal(true);
   auto* layout = new QVBoxLayout(this);
   activity = new QLabel;
@@ -1913,7 +1954,7 @@ void JobCenter::pollBackup() {
       if (window->finishing) return;
       if (!result) window->warn(guiMessage(result.error()), result.error().message_id);
       else if (*result) {
-        window->statusBar()->showMessage(tr("Scheduled backup started"), 5000);  // Hypothesis: notification duration.
+        window->statusBar()->showMessage(tr("Scheduled backup started"), rules::notificationMs);
         window->readLibrary(true);
       }
     });

@@ -2,6 +2,8 @@
 
 The toolbar offers **Import…**, **New Asset…**, **Switch Workspace…** and **Command Palette…**. To start with just a title, choose [New Asset](files.md#new-asset) in the Asset menu or right-click an empty area.
 
+Right-click a card or row for actions on the selection. Select two or more live Assets for **Edit N Assets…**. In Trash, use **Restore** or **Delete Permanently…**.
+
 In [All Libraries](libraries.md#search-across-libraries), the card and the Library column show where each asset belongs.
 
 Each card or row represents one Asset. The highlighted **Cards** or **Table** button beside the search box shows the current view. Tab to the pair, then use the arrow keys or Space. Press **Ctrl+Shift+T** to switch between **View → Cards** and **View → Table**. Select an Asset to see its [Details](details.md), [Preview](preview.md) and [Files](files.md).
@@ -30,13 +32,13 @@ If the Asset is in Trash, missing, filtered out or on a later page, the catalog 
 
 If no Assets match your search or filters, choose **Clear Filters** to clear the search and filters in the current view. In Trash this shows all deleted Assets. An empty Library needs its [first import](quick-start.md#import-a-model).
 
-Without a selection, Preview, Details and Files each show a prompt. Click **Press F1 for help.** or focus the prompt and press **F1** to open that panel’s guide.
+Without a selection, Preview, Details and Files each show a prompt. Preview also has a **Press F1 for help.** link. Focus any of the three panels and press **F1** to open its guide.
 
 ## Mark for Attention
 
 Select one or more Assets in the current library and press **Ctrl+M**. You can also choose **Edit → Mark for Attention** or by right-clicking a card or row. A flag appears on the card and beside the title in the table. Hover over the flag to read the [attention note](details.md#attention-note).
 
-Use [State → Review → Marked for attention](filters.md#state) to return to these Assets. Editing an Asset or moving it to Trash keeps its mark. Choose **Clear Attention Mark** or press **Ctrl+Shift+M** to remove both the flag and the note. A mixed selection offers both commands. Marking it keeps existing notes. **Cancel attention changes** in the status bar cancels the entire selection before it is saved.
+Use [State → Review → Marked for attention](filters.md#state) to return to these Assets. Editing an Asset or moving it to Trash keeps its mark. Choose **Clear Attention Mark** or press **Ctrl+Shift+M** to remove both the flag and the note. A mixed selection offers both commands. Marking it keeps existing notes. **Cancel Attention Changes** in the status bar cancels the entire selection before it is saved.
 
 Marks belong to this library. They leave the Asset ZIP and revision unchanged. Exported Assets and independent copies do not carry them. To change a mark, open the library for writing outside safe mode.
 

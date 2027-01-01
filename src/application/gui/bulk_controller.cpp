@@ -306,7 +306,7 @@ BulkController::BulkController(MainWindow* w) : QObject(w), window(w), drafts(w-
     w->statusBar()->addPermanentWidget(b);
     return b;
   };
-  showButton = button(tr("Show progress"), "showBulk");
+  showButton = button(tr("Show Progress"), "showBulk");
   trashStatus = new QLabel;
   trashStatus->setObjectName("trashStatus");
   trashStatus->hide();
@@ -459,7 +459,7 @@ void BulkController::inspect(app::WindowBulk request) {
       window->refresh();
       if (!contents) { window->warn(problem(contents.error().message_id), contents.error().message_id); return; }
       auto r = std::move(*contents);
-      if (r.ids.empty()) { window->statusBar()->showMessage(tr("Trash is empty.")); return; }
+      if (r.ids.empty()) { window->statusBar()->showMessage(tr("Trash is empty."), rules::notificationMs); return; }
       auto title = request.ids.empty() ? tr("Empty Trash") : tr("Delete Permanently");
       if (!request.retry_of.empty() || !request.job.empty()) {
         request.bytes = r.bytes;
@@ -554,7 +554,7 @@ void BulkController::begin(app::WindowBulk request, std::function<void()> accept
   cancelButton->setText(tr("Cancel"));
   cancelButton->setDefault(false);
   cancelButton->setEnabled(true);
-  showButton->setText(tr("Show progress"));
+  showButton->setText(tr("Show Progress"));
   showButton->show();
   dialog->setWindowTitle(current.action == "trash" ? tr("Move to Trash") :
                          current.action == "restore" ? tr("Restore") :
@@ -941,7 +941,7 @@ void BulkController::complete(am::Result<app::BulkResult> result) {
   cancelButton->setText(tr("Close"));
   cancelButton->setDefault(true);
   cancelButton->setEnabled(true);
-  showButton->setText(tr("Show results"));
+  showButton->setText(tr("Show Results"));
   if (result) report(*result);
   else if (result.error().message_id == "am.bulk.field_removed" ||
            result.error().message_id == "am.bulk.field_changed") {

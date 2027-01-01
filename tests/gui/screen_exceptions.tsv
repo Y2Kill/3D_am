@@ -1,5 +1,4 @@
 folderMissing	Requires a completed job with a missing output directory.
 native	Native file picker belongs to the platform and may persist system history.
-noFinished	Requires an explicit attempt to clear empty history.
 noMatches	Requires a finished job with unavailable asset IDs.
 writing	Transient progress requires an unfinished draft write at shutdown.

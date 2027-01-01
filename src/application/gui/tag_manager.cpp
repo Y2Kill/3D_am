@@ -77,6 +77,12 @@ class ManagerProxy final : public QSortFilterProxyModel {
 #endif
   }
  private:
+  bool lessThan(const QModelIndex& left, const QModelIndex& right) const override {
+    if (sortRole() != Qt::DisplayRole) return QSortFilterProxyModel::lessThan(left, right);
+    const auto a = left.data().toString(), b = right.data().toString();
+    const int order = a.compare(b, Qt::CaseInsensitive);
+    return order ? order < 0 : a < b;
+  }
   int mask = 1;
   bool filterAcceptsRow(int n, const QModelIndex& parent) const override {
     return (sourceModel()->index(n, 0, parent).data(FilterMask).toInt() & mask) &&
@@ -507,8 +513,7 @@ void TagManager::populate() {
       row(root, text(id), {text(def.value("name", "")), fieldTypeLabel(text(def.value("type", ""))), text(def.value("unit", "")),
                             counts(field.values)});
     }
-    model->setSortRole(Qt::DisplayRole);
-    model->sort(0);
+    proxy->setSortRole(Qt::DisplayRole);
   }
   if (model->columnCount()) {
     tree->header()->setMinimumSectionSize((tab == 1 ? 12 : 10) * tree->fontMetrics().averageCharWidth());
@@ -517,7 +522,7 @@ void TagManager::populate() {
       if (tree->header()->sortIndicatorSection() < 0 || tree->header()->sortIndicatorSection() >= 3)
         tree->sortByColumn(0, Qt::AscendingOrder);
       tree->setSortingEnabled(true);
-    } else proxy->sort(-1);
+    } else proxy->sort(tab == 2 ? 0 : -1);
     tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     for (int i = 1; i < model->columnCount(); ++i) tree->header()->setSectionResizeMode(i, i == 1 && tab != 2 ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
   }
@@ -1035,8 +1040,8 @@ void TagManager::replaceTags(bool unify, QString initial, bool keepLink) {
   {
     Form form(this, unify ? "unifySpelling" : "replaceTag",
               unify ? tr("Unify Spelling") : multi ? tr("Replace with Main") :
-              tag.owners.active == 1 ? tr("Replace “%1” on 1 asset").arg(text(tag.display)) :
-              tr("Replace “%1” on %2 assets").arg(text(tag.display), QString::number(tag.owners.active)), tr("Review Changes…"));
+              tag.owners.active == 1 ? tr("Replace “%1” on 1 Asset").arg(text(tag.display)) :
+              tr("Replace “%1” on %2 Assets").arg(text(tag.display), QString::number(tag.owners.active)), tr("Review Changes…"));
     auto* target = form.input("tagDestination", multi ? tr("Main tag") : unify ? tr("Spelling") : tr("New tag"),
                               multi ? text(destination) : initial);
     target->setReadOnly(multi);

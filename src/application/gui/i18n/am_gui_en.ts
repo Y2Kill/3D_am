@@ -475,10 +475,6 @@ Status: %6</translation>
         <translation>Cancelling…</translation>
     </message>
     <message>
-        <source>Show progress</source>
-        <translation>Show progress</translation>
-    </message>
-    <message>
         <source>Undo</source>
         <translation>Undo</translation>
     </message>
@@ -577,10 +573,6 @@ Status: %6</translation>
     <message>
         <source>Close</source>
         <translation>Close</translation>
-    </message>
-    <message>
-        <source>Show results</source>
-        <translation>Show results</translation>
     </message>
     <message>
         <source>%1 of %2</source>
@@ -937,6 +929,14 @@ Status: %6</translation>
         <source>No bulk changes were applied. Review the fields in the catalog.</source>
         <translation>No bulk changes were applied. Review the fields in the catalog.</translation>
     </message>
+    <message>
+        <source>Show Progress</source>
+        <translation>Show Progress</translation>
+    </message>
+    <message>
+        <source>Show Results</source>
+        <translation>Show Results</translation>
+    </message>
 </context>
 <context>
     <name>Catalog</name>
@@ -1085,10 +1085,6 @@ Status: %6</translation>
         <translation> · %1 deselected</translation>
     </message>
     <message>
-        <source>Row height</source>
-        <translation>Row height</translation>
-    </message>
-    <message>
         <source>Import…</source>
         <translation>Import…</translation>
     </message>
@@ -1109,6 +1105,10 @@ Status: %6</translation>
 %1</source>
         <translation>Marked for attention
 %1</translation>
+    </message>
+    <message>
+        <source>Row Height</source>
+        <translation>Row Height</translation>
     </message>
 </context>
 <context>
@@ -1337,10 +1337,6 @@ Status: %6</translation>
         <translation>Rejection · Changed, not written</translation>
     </message>
     <message>
-        <source>Unsaved changes</source>
-        <translation>Unsaved changes</translation>
-    </message>
-    <message>
         <source>Write changes to these assets?</source>
         <translation>Write changes to these assets?</translation>
     </message>
@@ -1474,10 +1470,6 @@ Status: %6</translation>
 </context>
 <context>
     <name>Inspector</name>
-    <message>
-        <source>Copy value</source>
-        <translation>Copy value</translation>
-    </message>
     <message>
         <source>Image exceeds the decoding limits</source>
         <translation>Image exceeds the decoding limits</translation>
@@ -1709,14 +1701,6 @@ Status: %6</translation>
     <message>
         <source>Size</source>
         <translation>Size</translation>
-    </message>
-    <message>
-        <source>Copy name</source>
-        <translation>Copy name</translation>
-    </message>
-    <message>
-        <source>Copy path</source>
-        <translation>Copy path</translation>
     </message>
     <message>
         <source>Copy SHA-256</source>
@@ -2019,10 +2003,6 @@ Status: %6</translation>
         <translation>Category paths</translation>
     </message>
     <message>
-        <source>Choose categories…</source>
-        <translation>Choose categories…</translation>
-    </message>
-    <message>
         <source> · %1</source>
         <translation> · %1</translation>
     </message>
@@ -2053,14 +2033,6 @@ Status: %6</translation>
     <message>
         <source>0 of %1 will change</source>
         <translation>0 of %1 will change</translation>
-    </message>
-    <message>
-        <source>Add to missing</source>
-        <translation>Add to missing</translation>
-    </message>
-    <message>
-        <source>Remove from all</source>
-        <translation>Remove from all</translation>
     </message>
     <message>
         <source>Remove</source>
@@ -2195,10 +2167,6 @@ Status: %6</translation>
         <translation>automatic</translation>
     </message>
     <message>
-        <source>Not filled in (%1)</source>
-        <translation>Not filled in (%1)</translation>
-    </message>
-    <message>
         <source>+ %1</source>
         <translation>+ %1</translation>
     </message>
@@ -2209,10 +2177,6 @@ Status: %6</translation>
     <message>
         <source>%1 of %2</source>
         <translation>%1 of %2</translation>
-    </message>
-    <message>
-        <source>Asset viewer</source>
-        <translation>Asset viewer</translation>
     </message>
     <message>
         <source>Preview</source>
@@ -2263,18 +2227,6 @@ Status: %6</translation>
         <translation>No built-in viewer for this file type.</translation>
     </message>
     <message>
-        <source>Add source</source>
-        <translation>Add source</translation>
-    </message>
-    <message>
-        <source>Confirm source</source>
-        <translation>Confirm source</translation>
-    </message>
-    <message>
-        <source>Copy link</source>
-        <translation>Copy link</translation>
-    </message>
-    <message>
         <source>From folder name · not confirmed</source>
         <translation>From folder name · not confirmed</translation>
     </message>
@@ -2293,10 +2245,6 @@ Status: %6</translation>
     <message>
         <source>Not written</source>
         <translation>Not written</translation>
-    </message>
-    <message>
-        <source>Open link</source>
-        <translation>Open link</translation>
     </message>
     <message>
         <source>Person</source>
@@ -2602,6 +2550,50 @@ Status: %6</translation>
         <source>Edit Details…</source>
         <translation>Edit Details…</translation>
     </message>
+    <message>
+        <source>Add to Missing</source>
+        <translation>Add to Missing</translation>
+    </message>
+    <message>
+        <source>Remove from All</source>
+        <translation>Remove from All</translation>
+    </message>
+    <message>
+        <source>Open Link</source>
+        <translation>Open Link</translation>
+    </message>
+    <message>
+        <source>Custom Fields</source>
+        <translation>Custom Fields</translation>
+    </message>
+    <message>
+        <source>Not Filled In (%1)</source>
+        <translation>Not Filled In (%1)</translation>
+    </message>
+    <message>
+        <source>Copy Name</source>
+        <translation>Copy Name</translation>
+    </message>
+    <message>
+        <source>Copy Path</source>
+        <translation>Copy Path</translation>
+    </message>
+    <message>
+        <source>Asset Viewer</source>
+        <translation>Asset Viewer</translation>
+    </message>
+    <message>
+        <source>Choose Categories…</source>
+        <translation>Choose Categories…</translation>
+    </message>
+    <message>
+        <source>Copy Link</source>
+        <translation>Copy Link</translation>
+    </message>
+    <message>
+        <source>Copy Value</source>
+        <translation>Copy Value</translation>
+    </message>
 </context>
 <context>
     <name>JobCenter</name>
@@ -2850,10 +2842,6 @@ Ended    %2</translation>
     <message>
         <source>No matching assets are available in the catalog.</source>
         <translation>No matching assets are available in the catalog.</translation>
-    </message>
-    <message>
-        <source>Technical details</source>
-        <translation>Technical details</translation>
     </message>
     <message>
         <source>Job ID: %1
@@ -3406,6 +3394,14 @@ Ended %1</translation>
         <source>Retried in a later job.</source>
         <translation>Retried in a later job.</translation>
     </message>
+    <message>
+        <source>Technical Details</source>
+        <translation>Technical Details</translation>
+    </message>
+    <message>
+        <source>Wait for the current operation to finish.</source>
+        <translation>Wait for the current operation to finish.</translation>
+    </message>
 </context>
 <context>
     <name>JobWaitDialog</name>
@@ -3414,16 +3410,16 @@ Ended %1</translation>
         <translation>Finishing jobs…</translation>
     </message>
     <message>
-        <source>Closing when jobs finish</source>
-        <translation>Closing when jobs finish</translation>
-    </message>
-    <message>
         <source>Pause and Close</source>
         <translation>Pause and Close</translation>
     </message>
     <message>
         <source>Stay</source>
         <translation>Stay</translation>
+    </message>
+    <message>
+        <source>Closing When Jobs Finish</source>
+        <translation>Closing When Jobs Finish</translation>
     </message>
 </context>
 <context>
@@ -3490,10 +3486,6 @@ Ended %1</translation>
 </context>
 <context>
     <name>MainWindow</name>
-    <message>
-        <source>Cannot open library</source>
-        <translation>Cannot open library</translation>
-    </message>
     <message>
         <source>About</source>
         <translation>About</translation>
@@ -3627,10 +3619,6 @@ Actual:
         <translation> days</translation>
     </message>
     <message>
-        <source>Asset catalog</source>
-        <translation>Asset catalog</translation>
-    </message>
-    <message>
         <source>Navigation</source>
         <translation>Navigation</translation>
     </message>
@@ -3653,10 +3641,6 @@ Actual:
     <message>
         <source>Safe mode</source>
         <translation>Safe mode</translation>
-    </message>
-    <message>
-        <source>Asset catalog — Safe mode</source>
-        <translation>Asset catalog — Safe mode</translation>
     </message>
     <message>
         <source>Invalid thumbnail sizes. Using defaults.</source>
@@ -4099,10 +4083,6 @@ Actual:
         <translation>Folders</translation>
     </message>
     <message>
-        <source>Cancel attention changes</source>
-        <translation>Cancel attention changes</translation>
-    </message>
-    <message>
         <source>Replaced %1, %2, %3 and %4.</source>
         <translation>Replaced %1, %2, %3 and %4.</translation>
     </message>
@@ -4339,18 +4319,6 @@ Actual:
         <translation>Paused work returns to the queue next time you open the library for writing. Changes already saved stay in place.</translation>
     </message>
     <message>
-        <source>Switching when jobs finish</source>
-        <translation>Switching when jobs finish</translation>
-    </message>
-    <message>
-        <source>Disconnecting when jobs finish</source>
-        <translation>Disconnecting when jobs finish</translation>
-    </message>
-    <message>
-        <source>Closing when jobs finish</source>
-        <translation>Closing when jobs finish</translation>
-    </message>
-    <message>
         <source>AM Asset Catalog
 %1
 
@@ -4487,6 +4455,54 @@ OS: %3</translation>
     <message>
         <source> day</source>
         <translation> day</translation>
+    </message>
+    <message>
+        <source>Select an asset first.</source>
+        <translation>Select an asset first.</translation>
+    </message>
+    <message>
+        <source>Open Trash to work with deleted assets.</source>
+        <translation>Open Trash to work with deleted assets.</translation>
+    </message>
+    <message>
+        <source>Library changes are currently unavailable.</source>
+        <translation>Library changes are currently unavailable.</translation>
+    </message>
+    <message>
+        <source>Asset Catalog</source>
+        <translation>Asset Catalog</translation>
+    </message>
+    <message>
+        <source>Asset Catalog — Safe Mode</source>
+        <translation>Asset Catalog — Safe Mode</translation>
+    </message>
+    <message>
+        <source>Cancel Attention Changes</source>
+        <translation>Cancel Attention Changes</translation>
+    </message>
+    <message>
+        <source>Switching When Jobs Finish</source>
+        <translation>Switching When Jobs Finish</translation>
+    </message>
+    <message>
+        <source>Disconnecting When Jobs Finish</source>
+        <translation>Disconnecting When Jobs Finish</translation>
+    </message>
+    <message>
+        <source>Closing When Jobs Finish</source>
+        <translation>Closing When Jobs Finish</translation>
+    </message>
+    <message>
+        <source>Switch</source>
+        <translation>Switch</translation>
+    </message>
+    <message>
+        <source>This workspace is already active.</source>
+        <translation>This workspace is already active.</translation>
+    </message>
+    <message>
+        <source>Error Details</source>
+        <translation>Error Details</translation>
     </message>
 </context>
 <context>
@@ -9826,14 +9842,6 @@ The original library contained damaged assets.</translation>
         <translation>Replace with Main</translation>
     </message>
     <message>
-        <source>Replace “%1” on 1 asset</source>
-        <translation>Replace “%1” on 1 asset</translation>
-    </message>
-    <message>
-        <source>Replace “%1” on %2 assets</source>
-        <translation>Replace “%1” on %2 assets</translation>
-    </message>
-    <message>
         <source>Review Changes…</source>
         <translation>Review Changes…</translation>
     </message>
@@ -10023,6 +10031,14 @@ The original library contained damaged assets.</translation>
         <source>Choose at least one scope.</source>
         <translation>Choose at least one scope.</translation>
     </message>
+    <message>
+        <source>Replace “%1” on 1 Asset</source>
+        <translation>Replace “%1” on 1 Asset</translation>
+    </message>
+    <message>
+        <source>Replace “%1” on %2 Assets</source>
+        <translation>Replace “%1” on %2 Assets</translation>
+    </message>
 </context>
 <context>
     <name>WindowCommands</name>
@@ -10105,10 +10121,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Cancel</source>
         <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>Remove from history</source>
-        <translation>Remove from history</translation>
     </message>
     <message>
         <source>Remove from Asset…</source>
@@ -10462,6 +10474,10 @@ The original library contained damaged assets.</translation>
         <source>&amp;About…</source>
         <translation>&amp;About…</translation>
     </message>
+    <message>
+        <source>Remove from History…</source>
+        <translation>Remove from History…</translation>
+    </message>
 </context>
 <context>
     <name>ImportDialog</name>
@@ -10698,18 +10714,6 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Archive name encoding and examples</source>
         <translation>Archive name encoding and examples</translation>
-    </message>
-    <message>
-        <source>Largest first</source>
-        <translation>Largest first</translation>
-    </message>
-    <message>
-        <source>Smallest first</source>
-        <translation>Smallest first</translation>
-    </message>
-    <message>
-        <source>Plan order</source>
-        <translation>Plan order</translation>
     </message>
     <message>
         <source>Boundary set by you.</source>
@@ -11377,6 +11381,18 @@ Created %1</translation>
         <source>Unknown asset · %1</source>
         <translation>Unknown asset · %1</translation>
     </message>
+    <message>
+        <source>Largest First</source>
+        <translation>Largest First</translation>
+    </message>
+    <message>
+        <source>Smallest First</source>
+        <translation>Smallest First</translation>
+    </message>
+    <message>
+        <source>Plan Order</source>
+        <translation>Plan Order</translation>
+    </message>
 </context>
 <context>
     <name>Connections</name>
@@ -11515,10 +11531,6 @@ Created %1</translation>
         <translation>Show the first 3D model</translation>
     </message>
     <message>
-        <source>%1 up</source>
-        <translation>%1 up</translation>
-    </message>
-    <message>
         <source>Model up axis</source>
         <translation>Model up axis</translation>
     </message>
@@ -11535,8 +11547,12 @@ Created %1</translation>
         <translation>Up: %1</translation>
     </message>
     <message>
-        <source>Upside down</source>
-        <translation>Upside down</translation>
+        <source>%1 Up</source>
+        <translation>%1 Up</translation>
+    </message>
+    <message>
+        <source>Upside Down</source>
+        <translation>Upside Down</translation>
     </message>
 </context>
 <context>
@@ -12374,6 +12390,18 @@ Created %1</translation>
     <message>
         <source>Cancel</source>
         <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>Details</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>Copied</translation>
     </message>
 </context>
 </TS>

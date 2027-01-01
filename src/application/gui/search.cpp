@@ -772,7 +772,7 @@ void Search::showQuery() {
       const bool neg = n.contains("not");
       const auto value = valueLabel(v.at("value"));
       if (key == "tag") text = (neg ? tr("Not tag: %1") : tr("Tag: %1")).arg(value);
-      if (key == "format") text = (neg ? tr("Not format: %1") : tr("Format: %1")).arg(value);
+      if (key == "format") text = (neg ? tr("Not format: %1") : tr("Format: %1")).arg(value.toUpper());
       if (key == "category") text = (neg ? tr("Not category: %1") : tr("Category: %1")).arg(value);
       if (key == "source") text = (neg ? tr("Not source: %1") : tr("Source: %1")).arg(value);
       if (key == "attention") text = neg ? tr("Not marked for attention") : tr("Marked for attention");
@@ -1117,7 +1117,8 @@ void Search::showFacet(const Json& result) {
       QString prefix = state > 0 ? "+  " : state < 0 ? "−  " : "    ";
       auto text = key == "health" ? AssetRow::healthLabel(display(label))
                 : key == "attention" ? tr("Marked for attention")
-                : key == "review" ? tr("Needs review") : valueLabel(label);
+                : key == "review" ? tr("Needs review")
+                : key == "format" ? valueLabel(label).toUpper() : valueLabel(label);
       if (!count.is_null()) text += "   " + display(count);
       const auto labelText = prefix + text.replace("&", "&&");
       auto* a = menu->addAction(section.isEmpty() ? labelText : section + " · " + labelText.trimmed());
@@ -1245,7 +1246,7 @@ void Search::populate(const Json& payload) {
         for (const auto& row : rows) named.emplace_back(display(row.at("value")), &row);
         std::ranges::stable_sort(named, [&](const auto& a, const auto& b) { return byName.compare(a.first, b.first) < 0; });
         for (const auto& [name, row] : named)
-          make(section, name, field + "/" + display(facetValue(*row)),
+          make(section, field == "format" ? name.toUpper() : name, field + "/" + display(facetValue(*row)),
                {{"v", 1}, {"where", leaf(key, facetValue(*row))}}, display(row->at("count")));
         continue;
       }
