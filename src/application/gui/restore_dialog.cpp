@@ -28,6 +28,7 @@
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -132,52 +133,59 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   setObjectName("restoreDialog");
   setWindowTitle(tr("Restore"));
   setAttribute(Qt::WA_DeleteOnClose);
-  resize(720, 520);
+  resize(rules::formWidth, 520);
   auto* layout = new QVBoxLayout(this);
+  rules::applySpacing(layout);
   heading = note();
-  auto font = heading->font();
-  font.setBold(true);
-  font.setPointSizeF(font.pointSizeF() * 1.2);
-  heading->setFont(font);
+  heading->setTextFormat(Qt::RichText);
   layout->addWidget(heading);
   pages = new QStackedWidget;
   pages->setObjectName("restoreSteps");
   layout->addWidget(pages, 1);
   auto* first = page();
   source = pathField(first, tr("Backup &folder"), "restoreSource");
-  first->addWidget(note(tr("Choose the folder that contains the backup.")));
+  rules::displayPath(source);
   info = note();
+  info->setFrameShape(QFrame::StyledPanel);
+  info->setMargin(rules::gap);
   info->setObjectName("restoreInfo");
   info->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
   first->addWidget(info);
-  first->addStretch();
 
-  auto* second = page();
   level = new QComboBox;
   level->setObjectName("restoreLevel");
   level->setAccessibleName(tr("Verification level"));
-  level->addItems({tr("Copied · check sizes"), tr("Structure · read ZIP manifests"),
-                   tr("Content · check SHA-256 hashes"), tr("Trial restore · build and verify a temporary library")});
-  level->setCurrentIndex(2);
+  auto addLevel = [&](QString name, backup::Level depth, QString description) {
+    level->addItem(name, static_cast<int>(depth));
+    level->setItemData(level->count() - 1, description, Qt::ToolTipRole);
+  };
+  addLevel(tr("File contents (recommended)"), backup::Level::content, tr("Check file hashes against the backup manifest."));
+  addLevel(tr("File sizes only (fastest)"), backup::Level::copied, tr("Check for missing files and size changes."));
+  addLevel(tr("Sizes and ZIP structure"), backup::Level::structure, tr("Check sizes and read ZIP manifests."));
+  addLevel(tr("Trial restore (slowest)"), backup::Level::trial, tr("Build and verify a temporary library."));
   auto* verification = new QHBoxLayout;
-  auto* levelLabel = new QLabel(tr("Verification &level"));
+  auto* levelLabel = new QLabel(tr("&Check"));
   levelLabel->setBuddy(level);
   verification->addWidget(levelLabel);
   level->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   level->setMinimumContentsLength(int(level->currentText().size()));
   verification->addWidget(level, 1);
-  verifyButton = new QPushButton(tr("&Verify backup"));
+  verifyButton = new QPushButton(tr("Check &Backup"));
   verifyButton->setObjectName("verifyBackup");
   verifyButton->setAutoDefault(false);
-  verification->addWidget(verifyButton);
-  second->addLayout(verification);
+  first->addLayout(verification);
   issues = table(tr("Verification findings"), {tr("Asset"), tr("Finding")}, "restoreIssues");
-  second->addWidget(issues, 1);
+  first->addWidget(issues, 1);
+  first->addStretch(1);
   pages->setMinimumSize(verification->sizeHint().width() + 2 * level->fontMetrics().height(),
                         verification->sizeHint().height() + issues->minimumHeight() +
-                        3 * level->fontMetrics().height());
+                        5 * level->fontMetrics().height());
   connect(level, &QComboBox::currentIndexChanged, this, [this] {
     verified = false;
+    review.approved = Json();
+    review.conflicts.clear();
+    damaged.clear();
+    assets->clear();
     issues->clear();
     status->clear();
     refresh();
@@ -185,15 +193,17 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   connect(verifyButton, &QPushButton::clicked, this, &RestoreDialog::verify);
 
   auto* third = page();
-  fresh = new QRadioButton(tr("Restore to a &New Library"));
+  third->setAlignment(Qt::AlignTop);
+  fresh = new QRadioButton(tr("Everything, as a &new library"));
   fresh->setObjectName("restoreNew");
   fresh->setChecked(true);
   third->addWidget(fresh);
   newPanel = new QWidget;
   auto* path = new QVBoxLayout(newPanel);
   destination = pathField(path, tr("New or empty &destination folder"), "restoreDestination");
+  rules::displayPath(destination);
   third->addWidget(newPanel);
-  selected = new QRadioButton(tr("Restore &Selected Assets"));
+  selected = new QRadioButton(w->hasLibrary() ? tr("&Selected assets, into “%1”").arg(w->libraryLabel->text().replace("&", "&&")) : tr("&Selected assets"));
   selected->setObjectName("restoreSelected");
   third->addWidget(selected);
   access = note();
@@ -203,7 +213,7 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   assets = table(tr("Assets to restore"), {tr("Asset"), tr("Location")}, "restoreAssets");
   selection->addWidget(assets, 1);
   auto* conflicts = new QHBoxLayout;
-  auto* all = new QPushButton(tr("Select all"));
+  auto* all = new QPushButton(tr("Select All"));
   all->setObjectName("restoreSelectAll");
   conflicts->addWidget(all);
   connect(all, &QPushButton::clicked, this, [this] {
@@ -224,6 +234,29 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   selection->addLayout(conflicts);
   userdata = consent(selection, tr("Include related &user data (keep existing values)"), "restoreUserdata");
   third->addWidget(selectionPanel, 1);
+  auto* frame = new QFrame;
+  frame->setFrameShape(QFrame::StyledPanel);
+  damageBox = frame;
+  auto* lossesLayout = new QVBoxLayout(frame);
+  rules::applySpacing(lossesLayout, rules::gap);
+  damageText = note();
+  auto* problemLine = new QHBoxLayout;
+  auto* warning = new QLabel;
+  warning->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(style()->pixelMetric(QStyle::PM_SmallIconSize)));
+  problemLine->addWidget(warning, 0, Qt::AlignTop);
+  problemLine->addWidget(damageText, 1);
+  lossesLayout->addLayout(problemLine);
+  showDamage = new QPushButton(tr("Show List"));
+  showDamage->setObjectName("showDamaged");
+  showDamage->setCheckable(true);
+  lossesLayout->addWidget(showDamage, 0, Qt::AlignLeft);
+  damageList = table(tr("Damaged assets"), {tr("Asset"), tr("Finding")}, "restoreDamage");
+  lossesLayout->addWidget(damageList);
+  connect(showDamage, &QPushButton::toggled, this, [this](bool visible) {
+    damageList->setVisible(visible);
+    showDamage->setText(visible ? tr("Hide List") : tr("Show List"));
+  });
+  third->addWidget(frame);
   third->addStretch();
   connect(selected, &QRadioButton::toggled, this, &RestoreDialog::refresh);
   connect(assets, &QTreeWidget::itemChanged, this, &RestoreDialog::refresh);
@@ -243,7 +276,7 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   possibleFolders->setAccessibleName(tr("Possible restore folders and modification dates"));
   possibleFolders->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   folderRow->addWidget(possibleFolders, 1);
-  auto* copyPath = new QPushButton(tr("Copy path"));
+  auto* copyPath = new QPushButton(tr("Copy Path"));
   copyPath->setObjectName("copyRestorePath");
   connect(copyPath, &QPushButton::clicked, this, [this] {
     QApplication::clipboard()->setText(possibleFolders->currentData().toString());
@@ -257,9 +290,9 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   folderNotice->hide();
   planRows = table(tr("Restore plan"), {tr("Asset"), tr("Comparison"), tr("Action")}, "restorePlan");
   fourth->addWidget(planRows, 1);
-  recalculate = new QPushButton(tr("Update plan"));
+  recalculate = new QPushButton(tr("Update Plan"));
   recalculate->setObjectName("updateRestorePlan");
-  fourth->addWidget(recalculate);
+  fourth->addWidget(recalculate, 0, Qt::AlignLeft);
   connect(recalculate, &QPushButton::clicked, this, [this] { runRestore(false); });
   partial = consent(fourth, tr("I accept the missing assets in this incomplete backup"), "allowPartial");
   skip = consent(fourth, tr("Skip the listed damaged assets"), "skipDamaged");
@@ -275,9 +308,9 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   last->addWidget(receipt);
   results = table(tr("Restore details"), {tr("Asset"), tr("Result")}, "restoreResults");
   last->addWidget(results, 1);
-  copyLosses = new QPushButton(tr("Copy &losses"));
+  copyLosses = new QPushButton(tr("Copy &Losses"));
   copyLosses->setObjectName("copyRestoreLosses");
-  last->addWidget(copyLosses);
+  last->addWidget(copyLosses, 0, Qt::AlignLeft);
   connect(copyLosses, &QPushButton::clicked, this, [this] {
     QApplication::clipboard()->setText(losses.join('\n'));
     status->setText(tr("Loss list copied."));
@@ -286,7 +319,7 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   shortcut->setContext(Qt::WidgetShortcut);
   connect(shortcut, &QShortcut::activated, copyLosses, &QPushButton::click);
   selectTrash = new QPushButton(tr("Select in Trash"));
-  last->addWidget(selectTrash);
+  last->addWidget(selectTrash, 0, Qt::AlignLeft);
   connect(selectTrash, &QPushButton::clicked, this, [this] {
     accept();
     window->catalog->selectIds(trashed, true);
@@ -304,7 +337,7 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   cancel = new QPushButton(tr("Cancel"));
   cancel->setObjectName("restoreCancel");
   cancel->setAutoDefault(false);
-  buttons->addWidget(cancel);
+
   buttons->addStretch();
   back = new QPushButton(tr("&Back"));
   back->setObjectName("restoreBack");
@@ -315,7 +348,9 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   for (auto* control : findChildren<QPushButton*>()) control->setAutoDefault(false);
   back->setAutoDefault(false);
   next->setAutoDefault(false);
+  buttons->addWidget(verifyButton);
   buttons->addWidget(next);
+  buttons->addWidget(cancel);
   connect(back, &QPushButton::clicked, this, [this] { go(static_cast<Page>(pages->currentIndex() - 1)); });
   connect(next, &QPushButton::clicked, this, &RestoreDialog::advance);
   connect(cancel, &QPushButton::clicked, this, [this] {
@@ -362,17 +397,18 @@ RestoreDialog::~RestoreDialog() {
 }
 
 void RestoreDialog::go(Page step) {
-  const QStringList names{tr("Choose a backup"), tr("Verify backup"), tr("Choose what to restore"),
-                          tr("Review the plan"), tr("Restore results")};
+  QStringList names{tr("1. Backup"), tr("2. What to Restore"), tr("3. Review"), tr("4. Result")};
+  names[step] = "<b><u>" + names[step].toHtmlEscaped() + "</u></b>";
   pages->setCurrentIndex(step);
-  heading->setText(tr("%1 of 5   %2").arg(step + 1).arg(names.at(step)));
+  heading->setText(names.join("  ›  "));
+  if (step == Choose) showDamageSummary();
   status->clear();
   back->setVisible(step != Folder && step != Finish);
   next->setText(step == Plan ? tr("&Restore") : step == Finish ?
-                (fresh->isChecked() ? tr("&Open Library") : tr("&Select in catalog")) : tr("&Next"));
+                (fresh->isChecked() ? tr("&Open Library") : tr("&Select in Catalog")) : tr("&Next"));
   cancel->setText(step == Finish ? tr("Close") : tr("Cancel"));
   refresh();
-  QWidget* focus[] = {source, level, fresh->isEnabled() ? fresh : selected, planRows, next};
+  QWidget* focus[] = {source, fresh->isEnabled() ? fresh : selected, planRows, next};
   focus[step]->setFocus();
 }
 
@@ -396,8 +432,19 @@ void RestoreDialog::refresh() {
   newPanel->setVisible(fresh->isChecked() && canCreate);
   selectionPanel->setVisible(selected->isChecked());
   bool allow = false;
-  if (step == Folder) allow = !copy.is_null();
-  if (step == Verify) allow = verified;
+  info->setVisible(!copy.is_null());
+  verifyButton->setVisible(step == Folder);
+  verifyButton->setEnabled(!busy && !copy.is_null());
+  verifyButton->setToolTip(copy.is_null() ? tr("Choose a valid backup folder first.") : QString{});
+  const bool findings = issues->topLevelItemCount() > 0;
+  issues->setVisible(findings);
+  auto* first = static_cast<QVBoxLayout*>(issues->parentWidget()->layout());
+  first->setStretch(first->count() - 1, findings ? 0 : 1);
+  level->setToolTip(level->currentData(Qt::ToolTipRole).toString());
+  if (step == Folder) allow = verified;
+  verifyButton->setDefault(step == Folder && !verified);
+  next->setDefault(step != Folder || verified);
+  next->setToolTip(step == Folder && !verified ? tr("Check the backup first.") : QString{});
   if (step == Choose) {
     if (fresh->isChecked()) allow = fresh->isEnabled() && QDir::isAbsolutePath(destination->text());
     else if (selected->isEnabled())
@@ -416,8 +463,7 @@ void RestoreDialog::refresh() {
 
 void RestoreDialog::advance() {
   switch (pages->currentIndex()) {
-    case Folder: go(Verify); if (!verified) verify(); break;
-    case Verify: go(Choose); break;
+    case Folder: go(Choose); break;
     case Choose:
       review.conflicts.clear();
       runRestore(false);
@@ -489,6 +535,7 @@ void RestoreDialog::launch(Work work, std::function<void(const backup::Outcome&)
       done(*result);
       refresh();
       if (next->isEnabled()) next->setFocus();
+      else if (pages->currentIndex() == Folder && verifyButton->isEnabled()) verifyButton->setFocus();
     });
   });
 }
@@ -567,11 +614,28 @@ void RestoreDialog::markDamaged(const Json& loss) {
   damaged.insert(id, reason(loss));
 }
 
+void RestoreDialog::showDamageSummary() {
+  damageBox->setVisible(!damaged.empty());
+  showDamage->setChecked(false);
+  damageList->hide();
+  damageList->clear();
+  if (damaged.empty()) return;
+  const auto count = copy.at("assets").size();
+  const auto message = damaged.size() == 1 ? tr("1 of %1 assets is damaged").arg(count)
+      : tr("%1 of %2 assets are damaged").arg(damaged.size()).arg(count);
+  damageText->setText(message + "\n" + tr("Damaged assets cannot be restored from this backup."));
+  for (auto it = damaged.cbegin(); it != damaged.cend(); ++it) {
+    auto* item = new QTreeWidgetItem(damageList, {name(it.key().toStdString()), it.value()});
+    item->setToolTip(0, it.key());
+  }
+}
+
 void RestoreDialog::verify() {
+  if (operation || copy.is_null()) return;
   verified = false;
   issues->clear();
   status->setText(tr("Checking backup…"));
-  launch([root = source->text().toStdU16String(), depth = level->currentIndex()](const auto& options, Review&) -> Result {
+  launch([root = source->text().toStdU16String(), depth = level->currentData().toInt()](const auto& options, Review&) -> Result {
     backup::VerifyOptions checking;
     static_cast<backup::CommonOptions&>(checking) = options;
     checking.level = static_cast<backup::Level>(depth);
@@ -803,7 +867,7 @@ void RestoreDialog::showPlan(const Json& document, bool changed) {
   for (auto* box : {replace, foreign, skip, partial, withoutUserdata}) box->setChecked(false);
   auto message = tr("Add %1   ·   Replace %2   ·   Skip %3").arg(add).arg(replaced).arg(skipped);
   if (whole) {
-    message += tr("\nNew library in %1").arg(destination->text());
+    message += tr("\nNew library in %1").arg(QDir::toNativeSeparators(destination->text()));
     message += review.approved.value("userdata_damaged", false) ? tr("\nThe new library will have empty user data.")
                                                                : tr("\nUser data will be restored.");
   }
@@ -829,7 +893,7 @@ void RestoreDialog::showResult(const backup::Outcome& outcome) {
   };
   auto message = outcome.status == backup::Status::success ? tr("Restore complete") : tr("Restore incomplete");
   if (fresh->isChecked()) {
-    message += tr("\n%1 assets restored to %2").arg(document.at("restored").get<int>()).arg(destination->text());
+    message += tr("\n%1 assets restored to %2").arg(document.at("restored").get<int>()).arg(QDir::toNativeSeparators(destination->text()));
     if (document.value("without_userdata", false))
       loss(tr("User data"), tr("User data"), tr("Collections and saved searches omitted"));
     for (int i = 0; i < planRows->topLevelItemCount(); ++i) {

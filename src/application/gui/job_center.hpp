@@ -15,7 +15,7 @@ class QDockWidget;
 class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
-class QListWidget;
+class QButtonGroup;
 class QLabel;
 class QProgressBar;
 class QCheckBox;
@@ -73,14 +73,11 @@ JobRow describeJob(const am::contracts::JobRecord&, QString source = {});
 class JobWaitDialog final : public QDialog {
   Q_OBJECT
  public:
-  explicit JobWaitDialog(QWidget* parent);
-  void setActivity(const QString&);
- signals:
-  void pauseRequested();
+  explicit JobWaitDialog(QWidget* parent, QString title = {}, QString pauseText = {});
+  void setActivity(const QString&, int percent = -1);
  private:
-  void reject() override {}  // Only the closing operation may dismiss the dialog.
   QLabel* activity;
-  QPushButton* pause;
+  QProgressBar* bar;
 };
 
 class JobCenter final : public QDialog {
@@ -94,6 +91,9 @@ class JobCenter final : public QDialog {
   void apply(const Snapshot&, bool poll);
   void reset();
   bool hasWork() const;
+  bool drained() const;
+  QString closingSummary(const QString& library, bool bulk) const;
+  int activityPercent() const;
   QString activity() const;
   void startQueue(bool submitted = false);
   bool copying() const;
@@ -140,7 +140,9 @@ class JobCenter final : public QDialog {
   QMap<QString, QStringList> children, groups;
   QStringList visible;
   QMap<QString, QTreeWidgetItem*> items;
-  QListWidget* filters;
+  QButtonGroup* filters;
+  QStringList filterLabels;
+  QLabel* emptyTable;
   QLineEdit* search;
   QTreeWidget* tree;
   QTreeWidget* dockList = nullptr;
@@ -167,6 +169,8 @@ class JobCenter final : public QDialog {
   void more(int limit);
   void describe();
   void updateProgress(const QString&);
+  QString stateText(const QString&) const;
+  static QString questionText(const QString& kind);
   QString primary(const QString&) const;
   QString title(const QString&) const;
   QString progressLabel(const QString&, bool details = false) const;

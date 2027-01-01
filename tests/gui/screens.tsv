@@ -71,6 +71,7 @@ separate	inspector.cpp screen->setWindowTitle(tr("%1 — AM").arg(title));
 details	inspector.cpp pages->addWidget(empty);
 details	inspector.cpp pages->addWidget(body);
 center	job_center.cpp JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(parent) {
+center	job_center.cpp auto* menu = new QMenu(actions);
 center	job_center.cpp setWindowTitle(tr("Job Center"));
 context-jobTable	job_center.cpp tree->setContextMenuPolicy(Qt::CustomContextMenu);
 folderMissing	job_center.cpp QMessageBox::warning(this, tr("Job Center"), tr("The result folder is unavailable."));
@@ -79,8 +80,7 @@ technical	job_center.cpp auto* dialog = new QDialog(this);
 technical	job_center.cpp dialog->setWindowTitle(tr("Technical details"));
 context-jobs	job_center.cpp dockList->setContextMenuPolicy(Qt::CustomContextMenu);
 noFinished	job_center.cpp QMessageBox::information(this, tr("Job Center"), tr("There are no finished jobs to clear."));
-wait	job_center.cpp setWindowTitle(tr("Waiting for jobs to finish"));
-wait	job_center.cpp setWindowFlag(Qt::WindowCloseButtonHint, false);
+wait	job_center.cpp setWindowTitle(title.isEmpty() ? tr("Closing when jobs finish") : title);
 wait	job_center.hpp class JobWaitDialog final : public QDialog {
 center	job_center.hpp class JobCenter final : public QDialog {
 native	libraries.cpp if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, expectedId.empty() ? tr("Connect Library") : tr("Locate Library"));
@@ -94,7 +94,6 @@ native	restore_dialog.cpp auto path = QFileDialog::getExistingDirectory(this, tr
 restore	restore_dialog.cpp setWindowTitle(tr("Restore"));
 restore	restore_dialog.cpp pages->addWidget(scroll);
 restore	restore_dialog.cpp auto* first = page();
-restore	restore_dialog.cpp auto* second = page();
 restore	restore_dialog.cpp auto* third = page();
 restore	restore_dialog.cpp auto* fourth = page();
 restore	restore_dialog.cpp auto* last = page();

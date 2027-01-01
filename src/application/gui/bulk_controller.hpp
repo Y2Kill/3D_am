@@ -33,6 +33,9 @@ class BulkController final : public QObject {
   bool hasJob() const { return running || preparing; }
   bool finish(bool wait);
   QString activity() const;
+  int activityPercent() const {
+    return running && assetCount ? static_cast<int>(100 * completed / assetCount) : -1;
+  }
   bool writingLibrary() const { return running || editing; }
   bool busy() const { return preparing || inspecting || writingLibrary(); }
   bool available(std::string_view id) const;

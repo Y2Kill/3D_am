@@ -2,6 +2,7 @@
 
 #include <QDialog>
 #include <QTimer>
+#include <cstdint>
 
 class MainWindow;
 class QLabel;
@@ -18,7 +19,10 @@ class BackupDialog final : public QDialog {
  private:
   MainWindow* window;
   QLineEdit* folder;
-  QCheckBox *trash, *check;
+  QCheckBox *trash, *check, *automatic;
+  QLabel *scheduleHint, *unsaved, *lastProblem;
+  QWidget* held;
+  std::int64_t seconds() const;
   QLabel *space, *history, *reason;
   QPushButton *start, *saveSchedule, *resume, *cancelJob;
   QComboBox* units;

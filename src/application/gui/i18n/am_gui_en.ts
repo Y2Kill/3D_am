@@ -272,10 +272,6 @@ Status: %6</translation>
         <translation>Back Up Library</translation>
     </message>
     <message>
-        <source>&amp;Destination folder</source>
-        <translation>&amp;Destination folder</translation>
-    </message>
-    <message>
         <source>&amp;Browse…</source>
         <translation>&amp;Browse…</translation>
     </message>
@@ -288,28 +284,8 @@ Status: %6</translation>
         <translation>Include &amp;Trash</translation>
     </message>
     <message>
-        <source>&amp;Check source assets while copying (slower)</source>
-        <translation>&amp;Check source assets while copying (slower)</translation>
-    </message>
-    <message>
-        <source>Schedule</source>
-        <translation>Schedule</translation>
-    </message>
-    <message>
         <source>Backup frequency</source>
         <translation>Backup frequency</translation>
-    </message>
-    <message>
-        <source>Off</source>
-        <translation>Off</translation>
-    </message>
-    <message>
-        <source>Every N hours</source>
-        <translation>Every N hours</translation>
-    </message>
-    <message>
-        <source>Every N days</source>
-        <translation>Every N days</translation>
     </message>
     <message>
         <source>Number of hours or days</source>
@@ -320,20 +296,8 @@ Status: %6</translation>
         <translation>Save &amp;Schedule</translation>
     </message>
     <message>
-        <source>Runs only while this program is open</source>
-        <translation>Runs only while this program is open</translation>
-    </message>
-    <message>
         <source>A paused backup is holding up this schedule.</source>
         <translation>A paused backup is holding up this schedule.</translation>
-    </message>
-    <message>
-        <source>Resume backup</source>
-        <translation>Resume backup</translation>
-    </message>
-    <message>
-        <source>Cancel backup</source>
-        <translation>Cancel backup</translation>
     </message>
     <message>
         <source>Back Up &amp;Now</source>
@@ -368,14 +332,120 @@ Status: %6</translation>
         <translation>Failed</translation>
     </message>
     <message>
-        <source>Last successful backup   %1
-Last error   %2</source>
-        <translation>Last successful backup   %1
-Last error   %2</translation>
+        <source>&amp;Folder</source>
+        <translation>&amp;Folder</translation>
     </message>
     <message>
-        <source>None</source>
-        <translation>None</translation>
+        <source>&amp;Check assets for damage while copying (slower)</source>
+        <translation>&amp;Check assets for damage while copying (slower)</translation>
+    </message>
+    <message>
+        <source>Back up &amp;automatically every</source>
+        <translation>Back up &amp;automatically every</translation>
+    </message>
+    <message>
+        <source>hour</source>
+        <translation>hour</translation>
+    </message>
+    <message>
+        <source>day</source>
+        <translation>day</translation>
+    </message>
+    <message>
+        <source>Resume Backup</source>
+        <translation>Resume Backup</translation>
+    </message>
+    <message>
+        <source>Cancel Backup</source>
+        <translation>Cancel Backup</translation>
+    </message>
+    <message>
+        <source>%1 hour</source>
+        <translation>%1 hour</translation>
+    </message>
+    <message>
+        <source>%1 hours</source>
+        <translation>%1 hours</translation>
+    </message>
+    <message>
+        <source>%1 minute</source>
+        <translation>%1 minute</translation>
+    </message>
+    <message>
+        <source>%1 minutes</source>
+        <translation>%1 minutes</translation>
+    </message>
+    <message>
+        <source>%1 second</source>
+        <translation>%1 second</translation>
+    </message>
+    <message>
+        <source>%1 seconds</source>
+        <translation>%1 seconds</translation>
+    </message>
+    <message>
+        <source>Schedule not saved</source>
+        <translation>Schedule not saved</translation>
+    </message>
+    <message>
+        <source> · %1 asset</source>
+        <translation> · %1 asset</translation>
+    </message>
+    <message>
+        <source> · %1 assets</source>
+        <translation> · %1 assets</translation>
+    </message>
+    <message>
+        <source>No successful backups yet</source>
+        <translation>No successful backups yet</translation>
+    </message>
+    <message>
+        <source>No backups yet</source>
+        <translation>No backups yet</translation>
+    </message>
+    <message>
+        <source>Last backup: %1</source>
+        <translation>Last backup: %1</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>hours</source>
+        <translation>hours</translation>
+    </message>
+    <message>
+        <source>days</source>
+        <translation>days</translation>
+    </message>
+    <message>
+        <source>Uses the folder and options above. Runs only while the program is open.</source>
+        <translation>Uses the folder and options above. Runs only while the program is open.</translation>
+    </message>
+    <message>
+        <source> Due when saved.</source>
+        <translation> Due when saved.</translation>
+    </message>
+    <message>
+        <source> Scheduled backup in progress.</source>
+        <translation> Scheduled backup in progress.</translation>
+    </message>
+    <message>
+        <source> Due at the next check.</source>
+        <translation> Due at the next check.</translation>
+    </message>
+    <message>
+        <source> Next: %1</source>
+        <translation> Next: %1</translation>
+    </message>
+    <message>
+        <source>A scheduled backup is paused.</source>
+        <translation>A scheduled backup is paused.</translation>
+    </message>
+    <message>
+        <source>The schedule has not changed.</source>
+        <translation>The schedule has not changed.</translation>
     </message>
 </context>
 <context>
@@ -2436,10 +2506,6 @@ Last error   %2</translation>
         <translation>Paused</translation>
     </message>
     <message>
-        <source>Needs decision</source>
-        <translation>Needs decision</translation>
-    </message>
-    <message>
         <source>Waiting for resources</source>
         <translation>Waiting for resources</translation>
     </message>
@@ -2476,28 +2542,12 @@ Last error   %2</translation>
         <translation>Search jobs, sources and assets</translation>
     </message>
     <message>
-        <source>Show older imports</source>
-        <translation>Show older imports</translation>
-    </message>
-    <message>
-        <source>Clear finished…</source>
-        <translation>Clear finished…</translation>
-    </message>
-    <message>
-        <source>Job filters</source>
-        <translation>Job filters</translation>
-    </message>
-    <message>
         <source>All</source>
         <translation>All</translation>
     </message>
     <message>
         <source>Active</source>
         <translation>Active</translation>
-    </message>
-    <message>
-        <source>Attention</source>
-        <translation>Attention</translation>
     </message>
     <message>
         <source>History</source>
@@ -2508,24 +2558,12 @@ Last error   %2</translation>
         <translation>Jobs</translation>
     </message>
     <message>
-        <source>Status</source>
-        <translation>Status</translation>
-    </message>
-    <message>
         <source>Job</source>
         <translation>Job</translation>
     </message>
     <message>
-        <source>Progress</source>
-        <translation>Progress</translation>
-    </message>
-    <message>
         <source>Started</source>
         <translation>Started</translation>
-    </message>
-    <message>
-        <source>Ended</source>
-        <translation>Ended</translation>
     </message>
     <message>
         <source>Select a job</source>
@@ -2616,10 +2654,6 @@ Last error   %2</translation>
         <translation>Question data</translation>
     </message>
     <message>
-        <source>Skip leaves the asset in Trash. Retry checks its location again.</source>
-        <translation>Skip leaves the asset in Trash. Retry checks its location again.</translation>
-    </message>
-    <message>
         <source>Skip leaves the existing asset unchanged.</source>
         <translation>Skip leaves the existing asset unchanged.</translation>
     </message>
@@ -2678,40 +2712,12 @@ Ended    %2</translation>
         <translation>Resume</translation>
     </message>
     <message>
-        <source>Try now</source>
-        <translation>Try now</translation>
-    </message>
-    <message>
         <source>Retry</source>
         <translation>Retry</translation>
     </message>
     <message>
-        <source>Retry failed</source>
-        <translation>Retry failed</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>Move up</source>
-        <translation>Move up</translation>
-    </message>
-    <message>
-        <source>Move down</source>
-        <translation>Move down</translation>
-    </message>
-    <message>
-        <source>Show result</source>
-        <translation>Show result</translation>
-    </message>
-    <message>
-        <source>Select in catalog</source>
-        <translation>Select in catalog</translation>
-    </message>
-    <message>
-        <source>Remove from history</source>
-        <translation>Remove from history</translation>
     </message>
     <message>
         <source>Parts and assets (%1)</source>
@@ -2720,10 +2726,6 @@ Ended    %2</translation>
     <message>
         <source>Parts and assets</source>
         <translation>Parts and assets</translation>
-    </message>
-    <message>
-        <source>Technical details…</source>
-        <translation>Technical details…</translation>
     </message>
     <message>
         <source>Changes already written to assets will stay in place.</source>
@@ -2786,10 +2788,6 @@ Error
     <message>
         <source>Show running jobs</source>
         <translation>Show running jobs</translation>
-    </message>
-    <message>
-        <source>Needs decision: %1</source>
-        <translation>Needs decision: %1</translation>
     </message>
     <message>
         <source>Answer…</source>
@@ -3118,24 +3116,198 @@ Error
             <numerusform>%Ln imported assets stay in the library.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Control</source>
+        <translation>Control</translation>
+    </message>
+    <message>
+        <source>%1 running</source>
+        <translation>%1 running</translation>
+    </message>
+    <message>
+        <source>%1 queued</source>
+        <translation>%1 queued</translation>
+    </message>
+    <message>
+        <source>Preparing changes in “%1”.</source>
+        <translation>Preparing changes in “%1”.</translation>
+    </message>
+    <message>
+        <source>Finishing work in “%1”.</source>
+        <translation>Finishing work in “%1”.</translation>
+    </message>
+    <message>
+        <source>Jobs in “%1” — %2.</source>
+        <translation>Jobs in “%1” — %2.</translation>
+    </message>
+    <message>
+        <source>Needs an answer: %1</source>
+        <translation>Needs an answer: %1</translation>
+    </message>
+    <message>
+        <source>Needs an answer</source>
+        <translation>Needs an answer</translation>
+    </message>
+    <message>
+        <source>Needs an Answer</source>
+        <translation>Needs an Answer</translation>
+    </message>
+    <message>
+        <source>Problems</source>
+        <translation>Problems</translation>
+    </message>
+    <message>
+        <source>Show Older Imports</source>
+        <translation>Show Older Imports</translation>
+    </message>
+    <message>
+        <source>Clear Finished…</source>
+        <translation>Clear Finished…</translation>
+    </message>
+    <message>
+        <source>State</source>
+        <translation>State</translation>
+    </message>
+    <message>
+        <source>No jobs match. Change the filters or search.</source>
+        <translation>No jobs match. Change the filters or search.</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Move to Trash</source>
+        <translation>Move to Trash</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Delete Permanently</source>
+        <translation>Delete Permanently</translation>
+    </message>
+    <message>
+        <source>Import “%1”</source>
+        <translation>Import “%1”</translation>
+    </message>
+    <message>
+        <source>Export “%1”</source>
+        <translation>Export “%1”</translation>
+    </message>
+    <message>
+        <source>%1 changed</source>
+        <translation>%1 changed</translation>
+    </message>
+    <message>
+        <source>%1 partially changed</source>
+        <translation>%1 partially changed</translation>
+    </message>
+    <message>
+        <source>%1 needed no changes</source>
+        <translation>%1 needed no changes</translation>
+    </message>
+    <message>
+        <source>%1 not changed</source>
+        <translation>%1 not changed</translation>
+    </message>
+    <message>
+        <source>%1 done, %2 failed</source>
+        <translation>%1 done, %2 failed</translation>
+    </message>
+    <message>
+        <source>, %1 skipped</source>
+        <translation>, %1 skipped</translation>
+    </message>
+    <message>
+        <source>Completed with issues</source>
+        <translation>Completed with issues</translation>
+    </message>
+    <message>
+        <source>
+Ended %1</source>
+        <translation>
+Ended %1</translation>
+    </message>
+    <message>
+        <source>Waiting for its turn.</source>
+        <translation>Waiting for its turn.</translation>
+    </message>
+    <message>
+        <source>A job command is in progress.</source>
+        <translation>A job command is in progress.</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>More</translation>
+    </message>
+    <message>
+        <source>Remove from History %1…</source>
+        <translation>Remove from History %1…</translation>
+    </message>
+    <message>
+        <source>Retry Failed</source>
+        <translation>Retry Failed</translation>
+    </message>
+    <message>
+        <source>This asset is in Trash and its source has changed.</source>
+        <translation>This asset is in Trash and its source has changed.</translation>
+    </message>
+    <message>
+        <source>Skip leaves it in Trash. To import it again, restore it or delete it permanently first, then choose Retry.</source>
+        <translation>Skip leaves it in Trash. To import it again, restore it or delete it permanently first, then choose Retry.</translation>
+    </message>
+    <message>
+        <source>Assets with problems</source>
+        <translation>Assets with problems</translation>
+    </message>
+    <message>
+        <source>Try Now</source>
+        <translation>Try Now</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Move Up</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Move Down</translation>
+    </message>
+    <message>
+        <source>Show Result</source>
+        <translation>Show Result</translation>
+    </message>
+    <message>
+        <source>Select in Catalog</source>
+        <translation>Select in Catalog</translation>
+    </message>
+    <message>
+        <source>Technical Details…</source>
+        <translation>Technical Details…</translation>
+    </message>
+    <message>
+        <source>Remove from History…</source>
+        <translation>Remove from History…</translation>
+    </message>
 </context>
 <context>
     <name>JobWaitDialog</name>
     <message>
-        <source>Waiting for jobs to finish</source>
-        <translation>Waiting for jobs to finish</translation>
-    </message>
-    <message>
-        <source>Pause and close</source>
-        <translation>Pause and close</translation>
-    </message>
-    <message>
-        <source>Pausing at the next safe point…</source>
-        <translation>Pausing at the next safe point…</translation>
-    </message>
-    <message>
         <source>Finishing jobs…</source>
         <translation>Finishing jobs…</translation>
+    </message>
+    <message>
+        <source>Closing when jobs finish</source>
+        <translation>Closing when jobs finish</translation>
+    </message>
+    <message>
+        <source>Pause and Close</source>
+        <translation>Pause and Close</translation>
+    </message>
+    <message>
+        <source>Stay</source>
+        <translation>Stay</translation>
     </message>
 </context>
 <context>
@@ -4021,20 +4193,8 @@ Access: %8</translation>
         <translation>Diagnostic log</translation>
     </message>
     <message>
-        <source>Jobs pause at the next safe point. Changes already saved will stay in place.</source>
-        <translation>Jobs pause at the next safe point. Changes already saved will stay in place.</translation>
-    </message>
-    <message>
         <source>Active Jobs</source>
         <translation>Active Jobs</translation>
-    </message>
-    <message>
-        <source>Pause active jobs in “%1” or wait for them to finish?</source>
-        <translation>Pause active jobs in “%1” or wait for them to finish?</translation>
-    </message>
-    <message>
-        <source>Pause and Continue Next Time</source>
-        <translation>Pause and Continue Next Time</translation>
     </message>
     <message>
         <source>Wait and Close</source>
@@ -4107,6 +4267,42 @@ Access: %8</translation>
     <message>
         <source>This folder is not an AM library.</source>
         <translation>This folder is not an AM library.</translation>
+    </message>
+    <message>
+        <source>Pause and Switch</source>
+        <translation>Pause and Switch</translation>
+    </message>
+    <message>
+        <source>Pause and Disconnect</source>
+        <translation>Pause and Disconnect</translation>
+    </message>
+    <message>
+        <source>Pause and Close</source>
+        <translation>Pause and Close</translation>
+    </message>
+    <message>
+        <source>Wait and Switch</source>
+        <translation>Wait and Switch</translation>
+    </message>
+    <message>
+        <source>Wait and Disconnect</source>
+        <translation>Wait and Disconnect</translation>
+    </message>
+    <message>
+        <source>Paused work returns to the queue next time you open the library for writing. Changes already saved stay in place.</source>
+        <translation>Paused work returns to the queue next time you open the library for writing. Changes already saved stay in place.</translation>
+    </message>
+    <message>
+        <source>Switching when jobs finish</source>
+        <translation>Switching when jobs finish</translation>
+    </message>
+    <message>
+        <source>Disconnecting when jobs finish</source>
+        <translation>Disconnecting when jobs finish</translation>
+    </message>
+    <message>
+        <source>Closing when jobs finish</source>
+        <translation>Closing when jobs finish</translation>
     </message>
 </context>
 <context>
@@ -7733,10 +7929,6 @@ Access: %8</translation>
         <translation>Possible restore folders and modification dates</translation>
     </message>
     <message>
-        <source>Copy path</source>
-        <translation>Copy path</translation>
-    </message>
-    <message>
         <source>Skip</source>
         <translation>Skip</translation>
     </message>
@@ -7769,30 +7961,6 @@ Access: %8</translation>
         <translation>Verification level</translation>
     </message>
     <message>
-        <source>Copied · check sizes</source>
-        <translation>Copied · check sizes</translation>
-    </message>
-    <message>
-        <source>Structure · read ZIP manifests</source>
-        <translation>Structure · read ZIP manifests</translation>
-    </message>
-    <message>
-        <source>Content · check SHA-256 hashes</source>
-        <translation>Content · check SHA-256 hashes</translation>
-    </message>
-    <message>
-        <source>Trial restore · build and verify a temporary library</source>
-        <translation>Trial restore · build and verify a temporary library</translation>
-    </message>
-    <message>
-        <source>Verification &amp;level</source>
-        <translation>Verification &amp;level</translation>
-    </message>
-    <message>
-        <source>&amp;Verify backup</source>
-        <translation>&amp;Verify backup</translation>
-    </message>
-    <message>
         <source>Verification findings</source>
         <translation>Verification findings</translation>
     </message>
@@ -7805,16 +7973,8 @@ Access: %8</translation>
         <translation>Finding</translation>
     </message>
     <message>
-        <source>Restore to a &amp;New Library</source>
-        <translation>Restore to a &amp;New Library</translation>
-    </message>
-    <message>
         <source>New or empty &amp;destination folder</source>
         <translation>New or empty &amp;destination folder</translation>
-    </message>
-    <message>
-        <source>Restore &amp;Selected Assets</source>
-        <translation>Restore &amp;Selected Assets</translation>
     </message>
     <message>
         <source>Assets to restore</source>
@@ -7823,10 +7983,6 @@ Access: %8</translation>
     <message>
         <source>Location</source>
         <translation>Location</translation>
-    </message>
-    <message>
-        <source>Select all</source>
-        <translation>Select all</translation>
     </message>
     <message>
         <source>On &amp;conflict</source>
@@ -7847,10 +8003,6 @@ Access: %8</translation>
     <message>
         <source>Action</source>
         <translation>Action</translation>
-    </message>
-    <message>
-        <source>Update plan</source>
-        <translation>Update plan</translation>
     </message>
     <message>
         <source>I accept the missing assets in this incomplete backup</source>
@@ -7881,10 +8033,6 @@ Access: %8</translation>
         <translation>Result</translation>
     </message>
     <message>
-        <source>Copy &amp;losses</source>
-        <translation>Copy &amp;losses</translation>
-    </message>
-    <message>
         <source>Loss list copied.</source>
         <translation>Loss list copied.</translation>
     </message>
@@ -7909,40 +8057,12 @@ Access: %8</translation>
         <translation>Stopping…</translation>
     </message>
     <message>
-        <source>Choose a backup</source>
-        <translation>Choose a backup</translation>
-    </message>
-    <message>
-        <source>Verify backup</source>
-        <translation>Verify backup</translation>
-    </message>
-    <message>
-        <source>Choose what to restore</source>
-        <translation>Choose what to restore</translation>
-    </message>
-    <message>
-        <source>Review the plan</source>
-        <translation>Review the plan</translation>
-    </message>
-    <message>
-        <source>Restore results</source>
-        <translation>Restore results</translation>
-    </message>
-    <message>
-        <source>%1 of 5   %2</source>
-        <translation>%1 of 5   %2</translation>
-    </message>
-    <message>
         <source>&amp;Restore</source>
         <translation>&amp;Restore</translation>
     </message>
     <message>
         <source>&amp;Open Library</source>
         <translation>&amp;Open Library</translation>
-    </message>
-    <message>
-        <source>&amp;Select in catalog</source>
-        <translation>&amp;Select in catalog</translation>
     </message>
     <message>
         <source>&amp;Next</source>
@@ -8155,10 +8275,6 @@ User data · add %1 rows, keep existing values</translation>
         <translation>Restored</translation>
     </message>
     <message>
-        <source>Choose the folder that contains the backup.</source>
-        <translation>Choose the folder that contains the backup.</translation>
-    </message>
-    <message>
         <source>No restorable assets in this backup.</source>
         <translation>No restorable assets in this backup.</translation>
     </message>
@@ -8249,6 +8365,126 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Stop the current restore operation at the next safe point?</source>
         <translation>Stop the current restore operation at the next safe point?</translation>
+    </message>
+    <message>
+        <source>&amp;Select in Catalog</source>
+        <translation>&amp;Select in Catalog</translation>
+    </message>
+    <message>
+        <source>Choose a valid backup folder first.</source>
+        <translation>Choose a valid backup folder first.</translation>
+    </message>
+    <message>
+        <source>Check the backup first.</source>
+        <translation>Check the backup first.</translation>
+    </message>
+    <message>
+        <source>1 of %1 assets is damaged</source>
+        <translation>1 of %1 assets is damaged</translation>
+    </message>
+    <message>
+        <source>%1 of %2 assets are damaged</source>
+        <translation>%1 of %2 assets are damaged</translation>
+    </message>
+    <message>
+        <source>Damaged assets cannot be restored from this backup.</source>
+        <translation>Damaged assets cannot be restored from this backup.</translation>
+    </message>
+    <message>
+        <source>File contents (recommended)</source>
+        <translation>File contents (recommended)</translation>
+    </message>
+    <message>
+        <source>Check file hashes against the backup manifest.</source>
+        <translation>Check file hashes against the backup manifest.</translation>
+    </message>
+    <message>
+        <source>File sizes only (fastest)</source>
+        <translation>File sizes only (fastest)</translation>
+    </message>
+    <message>
+        <source>Check for missing files and size changes.</source>
+        <translation>Check for missing files and size changes.</translation>
+    </message>
+    <message>
+        <source>Sizes and ZIP structure</source>
+        <translation>Sizes and ZIP structure</translation>
+    </message>
+    <message>
+        <source>Check sizes and read ZIP manifests.</source>
+        <translation>Check sizes and read ZIP manifests.</translation>
+    </message>
+    <message>
+        <source>Trial restore (slowest)</source>
+        <translation>Trial restore (slowest)</translation>
+    </message>
+    <message>
+        <source>Build and verify a temporary library.</source>
+        <translation>Build and verify a temporary library.</translation>
+    </message>
+    <message>
+        <source>&amp;Check</source>
+        <translation>&amp;Check</translation>
+    </message>
+    <message>
+        <source>Check &amp;Backup</source>
+        <translation>Check &amp;Backup</translation>
+    </message>
+    <message>
+        <source>Everything, as a &amp;new library</source>
+        <translation>Everything, as a &amp;new library</translation>
+    </message>
+    <message>
+        <source>&amp;Selected assets, into “%1”</source>
+        <translation>&amp;Selected assets, into “%1”</translation>
+    </message>
+    <message>
+        <source>&amp;Selected assets</source>
+        <translation>&amp;Selected assets</translation>
+    </message>
+    <message>
+        <source>Select All</source>
+        <translation>Select All</translation>
+    </message>
+    <message>
+        <source>Show List</source>
+        <translation>Show List</translation>
+    </message>
+    <message>
+        <source>Damaged assets</source>
+        <translation>Damaged assets</translation>
+    </message>
+    <message>
+        <source>Hide List</source>
+        <translation>Hide List</translation>
+    </message>
+    <message>
+        <source>Copy Path</source>
+        <translation>Copy Path</translation>
+    </message>
+    <message>
+        <source>Update Plan</source>
+        <translation>Update Plan</translation>
+    </message>
+    <message>
+        <source>Copy &amp;Losses</source>
+        <translation>Copy &amp;Losses</translation>
+    </message>
+    <message>
+        <source>1. Backup</source>
+        <translation>1. Backup</translation>
+    </message>
+    <message>
+        <source>2. What to Restore</source>
+        <translation>2. What to Restore</translation>
+    </message>
+    <message>
+        <source>3. Review</source>
+        <translation>3. Review</translation>
+    </message>
+    <message>
+        <source>4. Result</source>
+        <translation>4. Result</translation>
     </message>
 </context>
 <context>

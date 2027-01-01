@@ -148,7 +148,8 @@ private:
   std::optional<std::stop_source> attentionWrite;
   bool noteFailed = false;
   void changeAttention(bool mark, const QString& asset = {}, const QString& note = {});
-  bool finishLibrary();
+  enum class Leave { close, change, disconnect };
+  bool finishLibrary(Leave);
   void closeEvent(QCloseEvent* event) override;
   QPointer<HelpWindow> help;
   void showHelp(const QString& target);

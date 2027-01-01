@@ -94,7 +94,7 @@ void MainWindow::disconnectLibrary(std::string id) {
       tr("It will be removed from your library list. Its files will stay on disk."), tr("Disconnect"))) return;
   const bool current = libraryId.toStdString() == id;
   if (current) {
-    if (!finishLibrary()) return;
+    if (!finishLibrary(Leave::disconnect)) return;
     ++generation;
     timer.stop();
     polling = false;
@@ -229,7 +229,7 @@ void MainWindow::makeCurrent(std::string id, QString asset) {
       const auto saved = bar->query;
       const auto text = bar->edit->text();
       const bool browsing = hasLibrary();
-      if (!finishLibrary()) return;
+      if (!finishLibrary(Leave::change)) return;
       rememberSelection();
       cancelIndexUpdate();
       logLibraryClose();

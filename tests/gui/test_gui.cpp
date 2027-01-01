@@ -87,6 +87,7 @@ bool modelFixture(const QString&, const QString&);
 bool sourcesFixture(const QString&, const QString&);
 #include "bulk_controller.hpp"
 #include "job_updates.hpp"
+#include "am/application/window_owner.hpp"
 #include "job_center.hpp"
 #include "am/storage/db/sqlite.hpp"
 #include "../unit/fault_vfs.hpp"
@@ -457,6 +458,9 @@ class GuiTest final : public QObject {
       while (matches.hasNext()) {
         const auto match = matches.next();
         if (value.left(match.capturedStart()).endsWith("Unknown asset · ")) continue;
+        // The middle-elided path mirrors the actual backup directory name.
+        if (auto* path = qobject_cast<QLineEdit*>(widget->parentWidget());
+            path && path->objectName() == "restoreSource" && path->text().contains("am-backup-" + match.captured())) continue;
         QString context;
         for (auto* ancestor = widget; ancestor; ancestor = ancestor->parentWidget())
           context += QString::fromLatin1(ancestor->metaObject()->className()) + ":" + ancestor->objectName() + " / ";
@@ -1183,9 +1187,12 @@ private slots:
     auto* restore = window.findChild<QDialog*>("restoreDialog");
     QVERIFY(restore);
     check("restoreDialog", restore->findChild<QLineEdit*>("restoreSource"));
-    restore->findChild<QStackedWidget*>("restoreSteps")->setCurrentIndex(1);
+    restore->findChild<QStackedWidget*>("restoreSteps")->setCurrentIndex(0);
+    restore->findChild<QTreeWidget*>("restoreIssues")->show();
     check("restoreIssues", restore->findChild<QTreeWidget*>("restoreIssues"));
-    restore->findChild<QStackedWidget*>("restoreSteps")->setCurrentIndex(3);
+    restore->findChild<QStackedWidget*>("restoreSteps")->setCurrentIndex(1);
+    check("showDamaged", restore->findChild<QPushButton*>("showDamaged"));
+    restore->findChild<QStackedWidget*>("restoreSteps")->setCurrentIndex(2);
     restore->findChild<QWidget*>("restoreFolderNotice")->show();
     check("restoreFolderNotice", restore->findChild<QPushButton*>("copyRestorePath"));
     restore->close();
@@ -1369,14 +1376,32 @@ private slots:
     auto* backup = window.findChild<QDialog*>("backupDialog");
     QVERIFY(backup);
     check("backupDialog", backup->findChild<QLineEdit*>("backupFolder"));
+    check("backupAutomatic", backup->findChild<QCheckBox*>("backupAutomatic"));
     backup->close();
     action(window, "library.jobs")->trigger();
     auto* jobs = window.findChild<JobCenter*>();
     QVERIFY(jobs && jobs->isVisible());
     check("jobCenter", jobs->findChild<QLineEdit*>("jobSearch"));
-    check("jobFilters", jobs->findChild<QListWidget*>("jobFilters"));
+    check("jobFilters", jobs->findChild<QToolButton*>("jobFilter0"));
     check("jobTable", jobs->findChild<QTreeWidget*>("jobTable"));
+    // A filesystem without write support opens the library read-only, so a
+    // real job cannot run there. Help needs only a selected row.
+    window.timer.stop();
+    QTRY_VERIFY_WITH_TIMEOUT(!window.polling, waitMs);
+    Snapshot finishedJob;
+    finishedJob.readOnly = !jobs->writable();
+    finishedJob.jobs = std::make_shared<JobSnapshot>();
+    am::contracts::JobRecord done;
+    done.job_id = "help";
+    done.type = "library.verify";
+    done.state = am::contracts::JobState::succeeded;
+    finishedJob.jobs->order.append("help");
+    finishedJob.jobs->entries.insert("help", describeJob(done));
+    jobs->apply(finishedJob, true);
+    jobs->openCenter("help");
+    check("jobMore", jobs->findChild<QToolButton*>("jobMore"));
     jobs->close();
+    window.timer.start();
     {
       JobWaitDialog waiting(&window);
       waiting.setActivity("Verify library");
@@ -6362,12 +6387,12 @@ private slots:
             auto caption = box->defaultButton()->text().remove('&');
             box->reject();
             QVERIFY(saved);
-            QCOMPARE(caption, "Pause and Continue Next Time");
+            QCOMPARE(caption, "Pause and Close");
           });
           QVERIFY(!w.close());
         }
         if (choice == Choice::pause) {
-          answerDraft(w, "Pause and Continue Next Time");
+          answerDraft(w, "Pause and Close");
           QVERIFY(w.close());
         } else {
           action(w, wait ? "theme.dark" : "theme.light")->trigger();
@@ -6412,7 +6437,7 @@ private slots:
       QTRY_VERIFY_WITH_TIMEOUT(!jobs->hasWork() && state() == "succeeded", waitMs);
       auto* tree = jobs->findChild<QTreeWidget*>("jobTable");
       QTRY_VERIFY(tree->topLevelItemCount() > 0);
-      QVERIFY(tree->topLevelItem(0)->text(1).contains("4 assets"));
+      QVERIFY(tree->topLevelItem(0)->text(0).contains("4 assets"));
       QVERIFY(next.close());
     }
   }
@@ -11841,10 +11866,10 @@ private slots:
     QVERIFY(center && center->isVisible() && !center->isModal());
     auto* tree = center->findChild<QTreeWidget*>("jobTable");
     QTRY_VERIFY(tree->isVisible() && tree->width() > 0 && tree->height() > 0);
-    auto* filters = center->findChild<QListWidget*>("jobFilters");
+    auto* filters = center->findChild<QWidget*>("jobFilters");
     auto* search = center->findChild<QLineEdit*>("jobSearch");
     QVERIFY(!tree->accessibleName().isEmpty());
-    filters->setCurrentRow(4);
+    filters->findChild<QToolButton*>("jobFilter4")->click();
     QCOMPARE(center->findChild<QLabel*>("jobCount")->text(), "2000 jobs shown");
     QCOMPARE(tree->topLevelItemCount(), 100);
     auto* bar = tree->verticalScrollBar();
@@ -11872,18 +11897,18 @@ private slots:
     QCOMPARE(tree->topLevelItemCount(), 1);
     qInfo() << "2000 history records, open, scroll and search (ms)" << elapsed.elapsed();
     search->clear();
-    filters->setCurrentRow(1);
+    filters->findChild<QToolButton*>("jobFilter1")->click();
     QCOMPARE(tree->topLevelItemCount(), 3);
     tree->setCurrentItem(tree->topLevelItem(1), 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     QVERIFY(center->findChild<QPushButton*>("jobresume"));
     QVERIFY(!center->findChild<QPushButton*>("jobretry"));
     QCOMPARE(tree->selectedItems().size(), 1);
-    QVERIFY(center->findChild<QPushButton*>("jobtechnical"));
-    center->findChild<QPushButton*>("jobtechnical")->click();
+    QVERIFY(center->findChild<QAction*>("jobtechnical"));
+    center->findChild<QAction*>("jobtechnical")->trigger();
     auto* tech = center->findChild<QDialog*>("jobTechnical");
     QVERIFY(tech && tech->findChild<QPlainTextEdit*>()->toPlainText().contains("{bad"));
     tech->close();
-    filters->setCurrentRow(2);
+    filters->findChild<QToolButton*>("jobFilter2")->click();
     QCOMPARE(tree->topLevelItemCount(), 2);
     tree->setCurrentItem(tree->topLevelItem(0), 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     QCOMPARE(center->findChild<QLabel*>("jobQuestion")->text(), "extension.choice");
@@ -11891,7 +11916,7 @@ private slots:
     QVERIFY(unknown && unknown->text() == "retry");
     auto* answer = center->findChild<QPushButton*>("jobAnswer_continue");
     QVERIFY(answer && answer->isEnabled());
-    answer->click();
+    QTest::mouseClick(answer, Qt::LeftButton);
     QTRY_COMPARE_WITH_TIMEOUT(tree->topLevelItemCount(), 1, waitMs);
     QTRY_VERIFY_WITH_TIMEOUT(center->findChild<QPushButton*>("jobAnswer_skip"), waitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!center->hasWork(), waitMs);
@@ -12247,8 +12272,8 @@ private slots:
       jobs->openCenter(superseded);
       auto* tree = jobs->findChild<QTreeWidget*>("jobTable");
       QTRY_VERIFY_WITH_TIMEOUT(tree->isVisible() && tree->currentItem(), waitMs);
-      QCOMPARE(tree->currentItem()->text(0), "Cancelled");
-      QCOMPARE(tree->currentItem()->text(2), "Another rebuild already updated the index.");
+      QCOMPARE(tree->currentItem()->text(1), "Cancelled");
+      QVERIFY(std::ranges::any_of(jobs->findChildren<QLabel*>(), [](auto* l) { return l->text() == "Another rebuild already updated the index."; }));
       QVERIFY(jobs->grab().save(qEnvironmentVariable("AM_JOB_SHOTS") + "/rebuild-superseded.png"));
       jobs->close();
       QVERIFY(window.close());
@@ -12295,8 +12320,51 @@ private slots:
         QVERIFY(!prompt.isActive());
         QTRY_VERIFY_WITH_TIMEOUT(recorded(State::queued), waitMs);
       } else {
-        release.release();
-        QTRY_VERIFY_WITH_TIMEOUT(!window.findChild<JobCenter*>()->hasWork() && recorded(State::succeeded), waitMs);
+        auto* jobs = window.findChild<JobCenter*>();
+        for (bool finish : {false, true}) {
+          bool stayed = false;
+          QTimer input;
+          connect(&input, &QTimer::timeout, &window, [&] {
+            auto* dialog = window.findChild<JobWaitDialog*>();
+            if (!dialog || !dialog->isVisible()) return;
+            input.stop();
+            auto* stay = dialog->findChild<QPushButton*>("stayJobs");
+            QVERIFY(stay->isDefault());
+            QCOMPARE(dialog->focusWidget(), stay);
+            if (!finish) {
+              QTest::keyClick(dialog, Qt::Key_Escape);
+              stayed = true;
+              return;
+            }
+            // The worker can finish only now. Queue the click from the actual
+            // completion event, before the next idle observation commits.
+            connect(jobs, &JobCenter::recordsChanged, dialog, [&, stay] {
+              if (stayed || !jobs->activity().isEmpty()) return;
+              stayed = true;
+              QTimer::singleShot(0, stay, [stay] { QTest::mouseClick(stay, Qt::LeftButton); });
+            });
+            release.release();
+          });
+          input.start();
+          answerDraft(window, "Wait and Close");
+          QVERIFY(!window.close());
+          QVERIFY(stayed && window.isVisible() && !window.finishing);
+          if (!finish) QVERIFY(jobs->hasWork());
+        }
+        QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork() && recorded(State::succeeded), qPrintable(jobs->activity()), waitMs);
+        auto source = window.owner;
+        auto write = std::async(std::launch::async, [source] {
+          return source->write([](am::catalog::Catalog& catalog) -> am::Result<void> {
+            auto created = catalog.create(am::repository::CreateRequest{});
+            if (!created) return created.error();
+            return {};
+          });
+        });
+        QVERIFY(write.get());
+        jobs->verify();
+        auto* table = jobs->findChild<QTreeWidget*>("jobTable");
+        QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork() && std::ranges::any_of(table->findItems("Verify library", Qt::MatchExactly),
+            [](auto* item) { return item->text(1) == "Succeeded"; }), qPrintable(jobs->activity()), waitMs);
         QVERIFY(window.close());
       }
     }
@@ -12352,9 +12420,19 @@ private slots:
       QTRY_VERIFY_WITH_TIMEOUT(!prompt.isActive() && win.ready(), waitMs);
     };
     change("Stay");
+    QTimer cancelWait;
+    connect(&cancelWait, &QTimer::timeout, &win, [&] {
+      auto* waiting = win.findChild<JobWaitDialog*>();
+      if (!waiting || !waiting->isVisible()) return;
+      cancelWait.stop();
+      QTest::keyClick(waiting, Qt::Key_Escape);
+    });
+    cancelWait.start();
+    change("Wait and Switch");
+    QVERIFY(!cancelWait.isActive() && win.bulk->hasJob());
     QCOMPARE(win.libraryId, original);
     QTRY_COMPARE_WITH_TIMEOUT(c->selectionCount(), count, waitMs);
-    change("Pause and Continue Next Time");
+    change("Pause and Switch");
     QVERIFY(win.hasLibrary() && win.libraryId != original);
     using State = am::contracts::JobState;
     auto recorded = [&](State state) {
@@ -12917,6 +12995,62 @@ private slots:
   void importSources() { exerciseImportSources(); }
   void restoreWindow() { exerciseRestore(); }
 
+  void backupExactInterval() {
+    QTemporaryDir dir(root + "/exact-XXXXXX");
+    const auto lib = dir.filePath("library");
+    initLibrary(lib);
+    if (!storageWritable(lib)) return;
+    const auto dest = dir.filePath("copies");
+    QVERIFY(QDir().mkpath(dest));
+    {
+      auto catalog = am::catalog::Catalog::open(lib.toStdU16String());
+      QVERIFY(catalog);
+      auto* db = catalog->library().database(am::library::DatabaseKind::state);
+      am::library::BackupSchedule settings;
+      settings.to = dest.toStdString();
+      settings.interval_seconds = 5400;
+      QVERIFY(am::library::set_backup_schedule(db, settings));
+    }
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+    w.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(w.hasLibrary(), waitMs);
+    auto* jobs = w.findChild<JobCenter*>();
+    QPointer<QDialog> dialog;
+    // A poll that began before the save can bring the previous schedule
+    // back for a moment. Open the window again until it shows the saved one.
+    auto open = [&](bool automatic, bool verified) {
+      action(w, "library.backup")->trigger();
+      dialog = w.findChild<QDialog*>("backupDialog");
+      if (dialog->findChild<QCheckBox*>("backupAutomatic")->isChecked() == automatic &&
+          (!automatic || dialog->findChild<QCheckBox*>("backupCheck")->isChecked() == verified)) return true;
+      dialog->reject();
+      return false;
+    };
+    for (int i = 0; i < 3; ++i) {
+      QTRY_VERIFY_WITH_TIMEOUT(open(true, i == 2), waitMs);
+      auto* save = dialog->findChild<QPushButton*>("saveSchedule");
+      auto* check = dialog->findChild<QCheckBox*>("backupCheck");
+      auto* units = dialog->findChild<QComboBox*>("backupUnits");
+      QCOMPARE(units->currentText(), "1 hour 30 minutes");
+      QCOMPARE(check->isChecked(), i == 2);
+      QVERIFY(!save->isEnabled());
+      QTest::keyClick(i == 2 ? dialog->findChild<QCheckBox*>("backupAutomatic") : check, Qt::Key_Space);
+      auto* hint = dialog->findChild<QLabel*>("scheduleUnsaved");
+      QVERIFY(hint->isVisible());
+      QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(save->toolTip()), waitMs);
+      if (qEnvironmentVariableIsSet("AM_T146_SHOTS"))
+        captureBackup(w, *dialog, i == 2 ? "schedule-disable" : "schedule-exact");
+      if (i) QTest::mouseClick(save, Qt::LeftButton);
+      else QTest::keyClick(dialog, Qt::Key_Escape);
+      QTRY_VERIFY2_WITH_TIMEOUT(!dialog && !jobs->hasWork(), qPrintable(QString("pass %1, busy %2").arg(i).arg(jobs->hasWork())), waitMs);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(open(false, false), waitMs);
+    dialog->reject();
+    QVERIFY(w.close());
+  }
+
   void backupSchedule() {
     QTemporaryDir dir(qEnvironmentVariable("AM_BACKUP_ROOT") + "/schedule-XXXXXX");
     const auto lib = dir.filePath("library"), dest = dir.filePath("backups");
@@ -12924,7 +13058,7 @@ private slots:
     if (!storageWritable(lib)) return;
     QVERIFY(QDir().mkpath(dest));
     auto options = startup(dir.path());
-    std::atomic<qint64> now = 1700000000;
+    std::atomic<qint64> now = QDateTime::currentSecsSinceEpoch();
     options.configureBackup = [&](am::backup::CommonOptions& settings) {
       settings.hooks.clock = [&] { return std::chrono::system_clock::time_point{std::chrono::seconds{now.load()}}; };
     };
@@ -12937,14 +13071,14 @@ private slots:
       action(window, "library.backup")->trigger();
       auto* dialog = window.findChild<QDialog*>("backupDialog");
       dialog->findChild<QLineEdit*>("backupFolder")->setText(dest);
-      dialog->findChild<QComboBox*>("backupUnits")->setCurrentIndex(1);
+      QTest::keyClick(dialog->findChild<QCheckBox*>("backupAutomatic"), Qt::Key_Space);
       auto* save = dialog->findChild<QPushButton*>("saveSchedule");
       QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), waitMs);
       save->click();
       QTRY_COMPARE_WITH_TIMEOUT(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).size(), 1, waitMs);
       action(window, "library.jobs")->trigger();
       auto* tree = window.findChild<QTreeWidget*>("jobTable");
-      QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(1) == "Complete", waitMs);
     }
     now += 36000;
     QVERIFY(QDir().rename(dest, dest + "-offline"));
@@ -12957,10 +13091,14 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(std::any_of(messages.begin(), messages.end(), [](const auto& m) { return m.front().toString() == "Scheduled backup started"; }), waitMs);
     auto* dock = window.findChild<QTreeWidget*>("activeJobs");
     QVERIFY(dock);
-    QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Failed", waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(1) == "Failed", waitMs);
     action(window, "library.backup")->trigger();
-    auto* history = window.findChild<QLabel*>("backupHistory");
-    QVERIFY(history->text().contains("outside"));
+    auto* history = window.findChild<QLabel*>("backupProblem");
+    QTRY_VERIFY2_WITH_TIMEOUT(history->isVisible() && history->text().contains("outside"),
+                              qPrintable(history->text() + window.findChild<QLabel*>("backupHistory")->text()), waitMs);
+    QVERIFY(window.findChild<QLabel*>("backupHistory")->text().contains("Last backup"));
+    if (qEnvironmentVariableIsSet("AM_T146_SHOTS"))
+      captureBackup(window, *window.findChild<QDialog*>("backupDialog"), "schedule-error");
   }
 
   void backupWindow() {
@@ -12988,14 +13126,26 @@ private slots:
     folder->setText(dest);
     QTRY_VERIFY_WITH_TIMEOUT(now->isEnabled(), waitMs);
     QVERIFY(estimate->text().contains("free"));
+    QCOMPARE(dialog->findChild<QLabel*>("backupHistory")->text(), "No backups yet");
     captureBackup(window, *dialog, "backup");
+    QTest::keyClick(dialog->findChild<QCheckBox*>("backupAutomatic"), Qt::Key_Space);
+    QVERIFY(dialog->findChild<QLabel*>("scheduleUnsaved")->isVisible());
     QTest::keyClick(now, Qt::Key_Space);
     auto* tree = window.findChild<QTreeWidget*>("jobTable");
-    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Complete", waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(1) == "Complete", waitMs);
+    auto* jobs = window.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(), qPrintable(tree->topLevelItem(0)->text(1)), waitMs);
     QCOMPARE(window.settings().data.backup_folder, dest.toStdString());
     auto copies = QDir(dest).entryList({"am-backup-*"}, QDir::Dirs);
     QCOMPARE(copies.size(), 1);
     QVERIFY(QFileInfo::exists(dest + "/" + copies.front() + "/backup-manifest.json"));
+    jobs->close();
+    action(window, "library.backup")->trigger();
+    auto* reopened = window.findChild<QDialog*>("backupDialog");
+    QVERIFY(!reopened->findChild<QCheckBox*>("backupAutomatic")->isChecked());
+    QVERIFY(reopened->findChild<QLabel*>("backupHistory")->text().contains("Complete"));
+    QVERIFY(reopened->findChild<QLabel*>("backupProblem")->isHidden());
+    if (qEnvironmentVariableIsSet("AM_T146_SHOTS")) captureBackup(window, *reopened, "backup-success");
   }
 
   void jobVerify() {
@@ -13013,8 +13163,8 @@ private slots:
     verify->trigger();
     auto* center = window.findChild<JobCenter*>();
     auto* tree = center->findChild<QTreeWidget*>("jobTable");
-    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Succeeded", waitMs);
-    QCOMPARE(tree->topLevelItem(0)->text(1), "Verify library");
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(1) == "Succeeded", waitMs);
+    QCOMPARE(tree->topLevelItem(0)->text(0), "Verify library");
     auto* show = center->findChild<QPushButton*>("jobresult");
     QVERIFY(show);
     show->click();
@@ -13082,7 +13232,7 @@ private slots:
       auto child = [&]() -> QTreeWidgetItem* {
         return tree->topLevelItemCount() ? tree->topLevelItem(0)->child(0) : nullptr;
       };
-      QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(0) == "Waiting for resources", waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(1) == "Waiting for resources", waitMs);
       tree->topLevelItem(0)->setExpanded(true);
       tree->setCurrentItem(child());
       QVERIFY(center->findChild<QPushButton*>("jobresume"));
@@ -13106,7 +13256,7 @@ private slots:
           emit window.findChild<JobUpdates*>()->jobEvent({am::jobs::EventKind::state_changed, job, {}});
         }
         for (auto* button : box->choices->buttons())
-          if (button->text().remove('&') == "Pause and Continue Next Time" ||
+          if (button->text().remove('&') == "Pause and Close" ||
               (box->objectName() == "jobCancel" && button == box->primary)) {
             button->click();
             return;
@@ -13115,11 +13265,89 @@ private slots:
       });
       reply.start();
       if (cancel) {
-        center->findChild<QPushButton*>("jobcancel")->click();
-        QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(0) == "Cancelled", waitMs);
+        QTest::mouseClick(center->findChild<QPushButton*>("jobcancel"), Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(child() && child()->text(1) == "Cancelled", waitMs);
       }
       QVERIFY(window.close());
     }
+  }
+
+  void jobCommands() {
+    QTemporaryDir dir(root + "/job-commands-XXXXXX");
+    auto lib = dir.filePath("library");
+    initLibrary(lib);
+    if (!storageWritable(lib)) return;
+    QStringList ids;
+    {
+      auto catalog = am::catalog::Catalog::open(lib.toStdU16String());
+      QVERIFY(catalog);
+      using State = am::contracts::JobState;
+      for (int i = 0; i < 3; ++i) {
+        auto record = catalog->job_store().enqueue({"library.verify", R"({"level":"quick","include_trash":true})"});
+        QVERIFY(record);
+        ids << QString::fromStdString(record->job_id);
+        auto& store = catalog->job_store();
+        if (i == 2) {
+          QVERIFY(store.transition(record->job_id, State::queued, State::running));
+          QVERIFY(store.transition(record->job_id, State::running, State::failed));
+        } else QVERIFY(store.transition(record->job_id, State::queued, State::paused));
+      }
+    }
+    MainWindow w(startup(dir.path()));
+    w.show();
+    QTRY_VERIFY_WITH_TIMEOUT(w.ready(), waitMs);
+    w.openLibrary(lib);
+    QTRY_VERIFY_WITH_TIMEOUT(w.hasLibrary(), waitMs);
+    auto* center = w.findChild<JobCenter*>();
+    center->openCenter(ids[1]);
+    auto* tree = center->findChild<QTreeWidget*>("jobTable");
+    auto order = [&] {
+      QStringList result;
+      for (int i = 0; i < tree->topLevelItemCount(); ++i)
+        result << tree->topLevelItem(i)->data(0, Qt::UserRole).toString();
+      return result;
+    };
+    auto state = [&] { return order().join(", ") + w.findChild<QLabel*>("warning")->text(); };
+    QTRY_VERIFY2_WITH_TIMEOUT(order() == ids && center->isActiveWindow(), qPrintable(state()), waitMs);
+    // Enter in the search field has no button to press.
+    for (auto* button : center->findChildren<QPushButton*>()) QVERIFY2(!button->autoDefault(), qPrintable(button->text()));
+    for (int index : {0, 1}) {
+      auto* more = center->findChild<QToolButton*>("jobMore");
+      QVERIFY(more && more->menu());
+      bool hit = false;
+      QTimer::singleShot(0, more, [&] {
+        auto* menu = more->menu();
+        auto* item = menu->findChild<QAction*>(index ? "jobdown" : "jobup");
+        hit = item && item->isEnabled() && menu->isVisible();
+        if (hit) QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(item).center());
+        else QTest::keyClick(menu, Qt::Key_Escape);
+      });
+      QTest::mouseClick(more, Qt::LeftButton);
+      QVERIFY2(hit, qPrintable(QString::number(index) + " " + state()));
+      ids.swapItemsAt(0, 1);
+      QTRY_VERIFY2_WITH_TIMEOUT(!center->hasWork() && order() == ids, qPrintable(state()), waitMs);
+    }
+    center->openCenter(ids.last());
+    auto* retry = center->findChild<QPushButton*>("jobretry");
+    QVERIFY(retry);
+    QTest::mouseClick(retry, Qt::LeftButton);
+    QTRY_VERIFY2_WITH_TIMEOUT(!center->hasWork() && tree->currentItem() && tree->currentItem()->text(1) == "Succeeded",
+                              qPrintable(state()), waitMs);
+    tree->setFocus();
+    QTest::keyClick(tree, Qt::Key_A, Qt::ControlModifier);
+    QCOMPARE(tree->selectedItems().size(), 3);
+    auto* cancel = center->findChild<QPushButton*>("jobcancel");
+    QVERIFY(cancel && cancel->isEnabled());
+    QCOMPARE(cancel->text(), "Cancel 2");
+    QTimer::singleShot(0, center, [&] {
+      auto* prompt = center->findChild<rules::Question*>("jobWarning");
+      if (prompt) QTest::mouseClick(prompt->primary, Qt::LeftButton);
+    });
+    QTest::mouseClick(cancel, Qt::LeftButton);
+    auto* report = center->findChild<QLabel*>("jobBatchResult");
+    QTRY_VERIFY2_WITH_TIMEOUT(!center->hasWork() && report->text() == "2 completed · 0 failed" &&
+        tree->findItems("Cancelled", Qt::MatchExactly, 1).size() == 2, qPrintable(state() + report->text()), waitMs);
+    QVERIFY(w.close());
   }
 
   void jobPresentation() {
@@ -13201,7 +13429,7 @@ private slots:
     auto* tree = center->findChild<QTreeWidget*>("jobTable");
     auto* dock = window.findChild<QDockWidget*>("jobs");
     QTRY_VERIFY(tree->isVisible() && !tree->size().isEmpty() && dock->isVisible());
-    auto* filters = center->findChild<QListWidget*>("jobFilters");
+    auto* filters = center->findChild<QWidget*>("jobFilters");
     using State = am::contracts::JobState;
     Snapshot data;
     data.jobs = std::make_shared<JobSnapshot>();
@@ -13230,7 +13458,15 @@ private slots:
       if (state == State::needs_decision) row.decision = {{"kind", "probe"}, { "options", QJsonArray{"continue"} }};
       center->apply(data, true);
       center->openCenter("b");
+      if (qEnvironmentVariableIsSet("AM_T146_SHOTS"))
+        captureBackup(window, *center, "state-" + QString::number(int(state)));
       for (QString name : {"pause", "cancel", "up", "down", "resume", "Answer_continue", "retry", "remove", "result"}) {
+        if (name == "up" || name == "down" || name == "remove") {
+          auto* entry = center->findChild<QAction*>("job" + name);
+          QCOMPARE(bool(entry), expected.contains(name));
+          if (entry) QVERIFY(entry->isEnabled());
+          continue;
+        }
         auto* button = center->findChild<QPushButton*>("job" + name);
         QVERIFY2(bool(button) == expected.contains(name), qPrintable(name));
         if (button) QVERIFY(button->isEnabled() && !button->accessibleName().isEmpty());
@@ -13242,7 +13478,7 @@ private slots:
     for (int i = 0; i < tree->topLevelItemCount(); ++i) {
       auto* item = tree->topLevelItem(i);
       if (item->data(0, Qt::UserRole) == "a")
-        stamped = item->toolTip(3).contains(QRegularExpression(":\\d\\d:00"));
+        stamped = item->toolTip(2).contains(QRegularExpression(":\\d\\d:00"));
     }
     QVERIFY(stamped);
     auto* pause = center->findChild<QPushButton*>("jobpause");
@@ -13257,7 +13493,7 @@ private slots:
     QCOMPARE(list->itemWidget(list->topLevelItem(0), 3), details);
     QCOMPARE(center->focusWidget(), pause);
     const auto iconMatches = [&](QIcon::Mode mode, QPalette::ColorRole role) {
-      const auto pix = tree->currentItem()->icon(0).pixmap(16, 16, mode).toImage();
+      const auto pix = tree->currentItem()->icon(1).pixmap(16, 16, mode).toImage();
       for (int y = 0; y < pix.height(); ++y)
         for (int x = 0; x < pix.width(); ++x)
           if (pix.pixelColor(x, y).alpha() == 255)
@@ -13286,17 +13522,17 @@ private slots:
     check(State::cancelled, {"remove"});
     data.readOnly = true;
     center->apply(data, true);
-    QVERIFY(!center->findChild<QPushButton*>("jobremove")->isEnabled());
+    QVERIFY(!center->findChild<QAction*>("jobremove")->isEnabled());
     QVERIFY(center->findChild<QLabel*>("jobNotice")->isVisible());
     data.readOnly = false;
     // A lock seen while this window was using the library is not a foreign
     // owner, and does not prove that a known foreign owner has left.
     data.locked = data.ownLock = true;
     center->apply(data, true);
-    QVERIFY(center->writable() && center->findChild<QPushButton*>("jobremove")->isEnabled());
+    QVERIFY(center->writable() && center->findChild<QAction*>("jobremove")->isEnabled());
     data.ownLock = false;
     center->apply(data, true);
-    QVERIFY(!center->writable() && !center->findChild<QPushButton*>("jobremove")->isEnabled());
+    QVERIFY(!center->writable() && !center->findChild<QAction*>("jobremove")->isEnabled());
     data.ownLock = true;
     center->apply(data, true);
     QVERIFY(!center->writable());
@@ -13335,6 +13571,8 @@ private slots:
         window.resizeDocks({dock}, {170}, Qt::Vertical);
         center->apply(data, true);
         center->openCenter("tower");
+        // Finish pending layout and palette changes before measuring the effect of a tick.
+        QApplication::processEvents();
         QTRY_VERIFY(center->findChild<QPushButton*>("jobpause") &&
                     center->findChild<QPushButton*>("jobpause")->isVisible());
         auto* item = tree->currentItem();
@@ -13344,22 +13582,52 @@ private slots:
         QCOMPARE(item, tree->currentItem());
         QCOMPARE(pos, tree->verticalScrollBar()->value());
         QVERIFY(item->parent()->isExpanded());
-        QVERIFY(item->text(2).contains("23 of 41") && item->text(2).contains("≈ 9 s"));
-        QCOMPARE(tree->topLevelItem(3)->text(1), "Edit 2 assets · Tags, License");
+        QCOMPARE(item->text(1), "23 of 41");
+        QVERIFY(item->toolTip(1).contains("≈ 9 s"));
+        auto* progressLabel = center->findChild<QLabel*>("jobProgressText");
+        auto* more = center->findChild<QToolButton*>("jobMore");
+        QVERIFY(progressLabel && more && more->menu());
+        progressLabel->setSelection(3, 2);
+        auto changed = tick;
+        changed.progress.done = 24;
+        emit events->jobEvent({am::jobs::EventKind::progress, changed, 2.0});
+        QCOMPARE(progressLabel->selectedText(), "of");
+        QCOMPARE(item->text(1), "24 of 41");
+        auto* menu = more->menu();
+        QString failure = "More did not open";
+        QTimer probe;
+        connect(&probe, &QTimer::timeout, menu, [&] {
+          if (!menu->isVisible()) return;
+          probe.stop();
+          auto* before = tree->currentItem();
+          const int offset = tree->verticalScrollBar()->value();
+          emit events->jobEvent({am::jobs::EventKind::progress, tick, 2.0});
+          if (!menu->isVisible()) failure = "More closed during the tick";
+          else if (before != tree->currentItem() || before != item) failure = "Selection changed";
+          else if (tree->verticalScrollBar()->value() != offset) failure = "Scroll changed during the tick";
+          else if (item->text(1) != "23 of 41") failure = item->text(1);
+          else failure.clear();
+          QTest::keyClick(menu, Qt::Key_Escape);
+        });
+        probe.start();
+        QTest::mouseClick(more, Qt::LeftButton);
+        QVERIFY2(failure.isEmpty(), qPrintable(failure));
+        progressLabel->setSelection(0, 0);
+        QCOMPARE(tree->topLevelItem(3)->text(0), "Edit 2 assets · Tags, License");
         auto live = tick;
         for (const auto& [stage, caption] : std::vector<std::pair<std::string, QString>>{
                  {"compressing", "Writing"}, {"verifying", "Verifying"}, {"committing", "Finishing"}}) {
           live.progress = {1820000000, 1820000000, "bytes", stage};
           emit events->jobEvent({am::jobs::EventKind::progress, live, 3.7e7});
-          QCOMPARE(item->text(2), caption);
+          QCOMPARE(item->text(1), caption);
         }
         live.progress = {380000000, 1820000000, "bytes", "reading"};
         emit events->jobEvent({am::jobs::EventKind::progress, live, 3.7e7});
-        QVERIFY(item->text(2).startsWith("21% · ") && item->text(2).endsWith(" GB"));
-        QVERIFY(item->toolTip(2).contains("MB/s") && !item->toolTip(2).contains("e+"));
-        QTRY_VERIFY(tree->columnWidth(2) >= tree->fontMetrics().horizontalAdvance(item->text(2)));
+        QVERIFY(item->text(1).startsWith("21% · ") && item->text(1).endsWith(" GB"));
+        QVERIFY(item->toolTip(1).contains("MB/s") && !item->toolTip(1).contains("e+"));
+        QTRY_VERIFY(tree->columnWidth(1) >= tree->fontMetrics().horizontalAdvance(item->text(1)));
         if (size.width() == 1000)
-          QTRY_VERIFY(tree->columnViewportPosition(2) + tree->columnWidth(2) <= tree->viewport()->width());
+          QTRY_VERIFY(tree->columnViewportPosition(1) + tree->columnWidth(1) <= tree->viewport()->width());
         const auto suffix = "-" + theme + (size.width() == 640 ? "-640" : "") + ".png";
         QCOMPARE(center->size(), size);
         QVERIFY(center->grab().save(shots + "/center" + suffix));
@@ -13372,16 +13640,37 @@ private slots:
         auto* question = center->findChild<QLabel*>("jobQuestion");
         QVERIFY(question);
         QTRY_VERIFY(question->height() >= question->heightForWidth(question->width()));
-        QCOMPARE(tree->currentItem()->text(1), "Old Barn.zip");
+        QCOMPARE(tree->currentItem()->text(0), "Import “Old Barn.zip”");
         QVERIFY(center->grab().save(shots + "/question" + suffix));
       }
     }
-    filters->setCurrentRow(4);
+    if (qEnvironmentVariableIsSet("AM_T146_SHOTS")) {
+      center->openCenter("tower");
+      captureBackup(window, *center, "progress");
+      captureBackup(window, window, "jobs-dock");
+      center->openCenter("barn", true);
+      captureBackup(window, *center, "answer");
+    }
+    filters->findChild<QToolButton*>("jobFilter4")->click();
     QCOMPARE(tree->topLevelItemCount(), 1);
     auto* older = center->findChild<QCheckBox*>();
     QVERIFY(older && older->isVisible());
     older->setChecked(true);
     QCOMPARE(tree->topLevelItemCount(), 2);
+    if (qEnvironmentVariableIsSet("AM_T146_SHOTS")) captureBackup(window, *center, "history");
+    auto& field = data.jobs->entries["license"];
+    field.job.result_json = R"({"status":"completed_with_errors","rows":[{"asset_id":"1","outcome":"failed"}]})";
+    field = describeJob(field.job);
+    auto& tags = data.jobs->entries["tags"];
+    tags.job.result_json = R"({"rows":[{"asset_id":"1","outcome":"changed"},{"asset_id":"2","outcome":"no_op"}]})";
+    tags = describeJob(tags.job);
+    center->apply(data, true);
+    center->openCenter("@edit");
+    QVERIFY(tree->currentItem()->text(1).contains("1 partially changed"));
+    QVERIFY(!center->findChild<QPushButton*>("jobretry"));
+    QVERIFY(center->findChild<QPushButton*>("jobselect")->isVisible());
+    QVERIFY(center->findChild<QPushButton*>("jobresult")->isVisible());
+    if (qEnvironmentVariableIsSet("AM_T146_SHOTS")) captureBackup(window, *center, "edit-problems");
     data.jobs = std::make_shared<JobSnapshot>();
     add("slow", "library.verify", State::running);
     center->apply(data, true);
@@ -13392,12 +13681,12 @@ private slots:
     done.state = State::succeeded;
     emit events->jobEvent({am::jobs::EventKind::finished, done, {}});
     center->apply(data, true);
-    QTRY_COMPARE(tree->currentItem()->text(0), "Succeeded");
+    QTRY_COMPARE(tree->currentItem()->text(1), "Succeeded");
     QVERIFY(!center->hasWork());
     // A later read is authoritative, even if identical to the previous read.
     data.jobRevision = center->revision();
     center->apply(data, true);
-    QCOMPARE(tree->currentItem()->text(0), "Running");
+    QCOMPARE(tree->currentItem()->text(1), "Running");
     QVERIFY(center->hasWork());
     data.jobs = std::make_shared<JobSnapshot>();
     add("failed", "import.run", State::failed);
@@ -13406,7 +13695,7 @@ private slots:
     add("part", "import.asset", State::failed, R"({"original_name":"Wheel.zip"})", "failed");
     center->apply(data, true);
     center->openCenter("failed");
-    QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(), "Retry failed");
+    QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(), "Retry Failed");
     QCOMPARE(center->findChild<QLabel*>("jobPastQuestion")->text(), "A child import job requires a decision.");
     QCOMPARE(center->findChild<QLabel*>("jobPastOptions")->text(), "Retry, inspect");
     for (auto state : {State::queued, State::running}) {
@@ -13420,8 +13709,8 @@ private slots:
       data.jobs->entries["part"] = row;
       center->apply(data, true);
       center->openCenter("part");
-      QVERIFY(tree->currentItem()->text(4).isEmpty());
-      center->findChild<QPushButton*>("jobtechnical")->click();
+      QVERIFY(!tree->currentItem()->toolTip(2).contains("Ended"));
+      center->findChild<QAction*>("jobtechnical")->trigger();
       auto* tech = center->findChild<QDialog*>("jobTechnical");
       QVERIFY(tech);
       const auto content = tech->findChild<QPlainTextEdit*>()->toPlainText();
@@ -13437,7 +13726,7 @@ private slots:
     center->apply(data, true);
     center->openCenter("part");
     QVERIFY(window.registry().find("jobs.retry"));
-    QVERIFY(center->findChild<QPushButton*>("retryImport"));
+    QVERIFY(!center->findChild<QPushButton*>("retryImport"));
     tree->setFocus();
     QTest::keyClick(tree, Qt::Key_Down, Qt::ShiftModifier);
     QTRY_COMPARE(tree->selectedItems().size(), 2);
@@ -13450,7 +13739,15 @@ private slots:
     QTRY_COMPARE(tree->selectedItems().size(), 6);
     QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(), "Retry 1");
     QCOMPARE(center->findChild<QPushButton*>("jobresume")->text(), "Resume 2");
-    QCOMPARE(center->findChild<QPushButton*>("jobremove")->text(), "Remove from history 1");
+    center->resize(640, 480);
+    auto* cancelBatch = center->findChild<QPushButton*>("jobcancel");
+    auto* moreBatch = center->findChild<QToolButton*>("jobMore");
+    QVERIFY(cancelBatch && moreBatch);
+    QTRY_VERIFY2_WITH_TIMEOUT(!cancelBatch->visibleRegion().isEmpty() && !moreBatch->visibleRegion().isEmpty(),
+        qPrintable(QString("cancel y %1, More y %2, available %3").arg(cancelBatch->y()).arg(moreBatch->y())
+                   .arg(cancelBatch->parentWidget()->height())), waitMs);
+    if (qEnvironmentVariableIsSet("AM_T146_SHOTS")) captureBackup(window, *center, "multiple");
+    QCOMPARE(center->findChild<QAction*>("jobremove")->text(), "Remove from History 1…");
     QStringList actions;
     QTimer::singleShot(0, tree, [&] {
       if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
@@ -13468,22 +13765,22 @@ private slots:
         question->reject();
       }
     });
-    center->findChild<QPushButton*>("jobcancel")->click();
+    QTest::mouseClick(center->findChild<QPushButton*>("jobcancel"), Qt::LeftButton);
     QCOMPARE(questions, 1);
     data.jobs->entries["paused"].job.priority = 10;
     center->apply(data, true);
     QCOMPARE(tree->selectedItems().size(), 6);
     center->openCenter("failed");
-    QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(), "Retry failed");
+    QCOMPARE(center->findChild<QPushButton*>("jobretry")->text(), "Retry Failed");
     // The first selected row no longer exists. The second must still be removed.
     data.jobs = std::make_shared<JobSnapshot>();
     add("00000000-0000-4000-8000-000000009999", "dev.probe", State::cancelled);
     add(removable.toStdString(), "import.asset", State::cancelled);
     center->apply(data, true);
     tree->selectAll();
-    auto* removeGroup = center->findChild<QPushButton*>("jobremove");
+    auto* removeGroup = center->findChild<QAction*>("jobremove");
     QVERIFY(removeGroup);
-    QCOMPARE(removeGroup->text(), "Remove from history 2");
+    QCOMPARE(removeGroup->text(), "Remove from History 2…");
     QTimer confirm;
     connect(&confirm, &QTimer::timeout, center, [&] {
       if (auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget())) {
@@ -13492,7 +13789,7 @@ private slots:
       }
     });
     confirm.start();
-    removeGroup->click();
+    removeGroup->trigger();
     auto* summary = center->findChild<QLabel*>("jobBatchResult");
     QTRY_VERIFY_WITH_TIMEOUT(summary->text().contains("1 completed · 1 failed"), waitMs);
     QVERIFY(summary->text().contains('\n'));
@@ -13523,12 +13820,12 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     auto* indicator = window.findChild<QToolButton*>("decisions");
     QVERIFY(indicator->isVisible());
-    QCOMPARE(indicator->text(), "Needs decision: 1");
+    QCOMPARE(indicator->text(), "Needs an answer: 1");
     QTRY_VERIFY(indicator->isVisible() && !indicator->size().isEmpty());
     QTest::mouseClick(indicator, Qt::LeftButton);
     auto* center = window.findChild<JobCenter*>();
     QTRY_VERIFY(center->isVisible());
-    QCOMPARE(center->findChild<QListWidget*>("jobFilters")->currentRow(), 2);
+    QCOMPARE(center->findChild<QToolButton*>("jobFilter2")->isChecked(), true);
     QCOMPARE(center->findChild<QLabel*>("jobQuestion")->text(), "Continue the test job?");
     center->close();
     action(window,"view.pending")->trigger();
@@ -13536,20 +13833,21 @@ private slots:
     auto* tree = jobs->findChild<QTreeWidget*>("activeJobs");
     QTRY_VERIFY(tree->isVisible());
     QCOMPARE(tree->topLevelItemCount(), 1);
-    QCOMPARE(tree->topLevelItem(0)->text(0), "Needs decision");
+    QCOMPARE(tree->topLevelItem(0)->text(1), "Continue the test job?");
     QVERIFY(tree->topLevelItem(0)->text(2).isEmpty());
     QVERIFY(jobs->titleBarWidget()->findChild<QPushButton*>("openJobCenter"));
-    QCOMPARE(tree->topLevelItem(0)->text(1), "Test job");
+    QCOMPARE(tree->topLevelItem(0)->text(0), "Test job");
     QVERIFY(qobject_cast<QPushButton*>(tree->itemWidget(tree->topLevelItem(0),3)));
     shot(window, "decisions");
     // The window stays open while another process enqueues a second decision.
     QCOMPARE(QProcess::execute(QCoreApplication::applicationFilePath(), {"--question", lib}), 0);
-    QTRY_COMPARE_WITH_TIMEOUT(indicator->text(), QString("Needs decision: 2"), 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(indicator->text(), QString("Needs an answer: 2"), 20000);
     QCOMPARE(tree->topLevelItemCount(), 2);
     // The panel fits its rows and grows with them up to the height set by dragging its border.
     window.resize(1200, 900);
     const auto fits = [&] { return tree->viewport()->height() >= tree->visualItemRect(tree->topLevelItem(tree->topLevelItemCount() - 1)).bottom(); };
-    QTRY_VERIFY(fits());
+    QTRY_VERIFY2_WITH_TIMEOUT(fits(), qPrintable(QString("viewport %1, rows %2, dock %3")
+        .arg(tree->viewport()->height()).arg(tree->visualItemRect(tree->topLevelItem(1)).bottom()).arg(jobs->height())), waitMs);
     const int two = jobs->height();
     QVERIFY(two < 160);
     const auto drag = [&](int dy) {

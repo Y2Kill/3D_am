@@ -222,7 +222,7 @@ struct Tour {
       auto* initial = w->focusWidget();
       if (key == "new") QCOMPARE(initial, w->findChild<QLineEdit*>("newLibraryName"));
       if (key == "moveToTrash") QCOMPARE(initial, w->findChild<QPushButton*>("questionAction"));
-      if (key == "restore" && state == "step 4")
+      if (key == "restore" && state == "step 3")
         QVERIFY(initial != w->findChild<QPushButton*>("restoreCancel"));
       QWidget* first = nullptr;
       for (auto* t = w->nextInFocusChain(); t != w; t = t->nextInFocusChain()) {
@@ -437,7 +437,7 @@ struct Tour {
       const auto body = browser->toPlainText();
       QVERIFY2(body.contains(fields[1], Qt::CaseInsensitive), qPrintable(page + " / " + fields[1]));
       if (fields[0] == "backup")
-        for (auto term : {"Replace", "Keep both", "Skip", "Restore incomplete", "Copy losses"})
+        for (auto term : {"Replace", "Keep both", "Skip", "Restore incomplete", "Copy Losses"})
           QVERIFY2(body.contains(term), term);
       if (fields[0] == "trash")
         for (auto term : {"Empty Trash", "Cancel", "permanent deletion", "backup"})
@@ -470,12 +470,18 @@ struct Tour {
     QVERIFY(wizard);
     auto* next = wizard->findChild<QPushButton*>("restoreNext");
     auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
-    QCOMPARE(pages->count(), 5);
+    QCOMPARE(pages->count(), 4);
     visit(wizard, "restore", "empty");
     wizard->findChild<QLineEdit*>("restoreSource")->setText(QString::fromStdString(copy->value.at("path").get<std::string>()));
     for (int i = 0; i < pages->count(); ++i) {
       QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), i, 30000);
-      if (i == 2) wizard->findChild<QLineEdit*>("restoreDestination")->setText(dir.filePath("Restored"));
+      if (!i) {
+        auto* check = wizard->findChild<QPushButton*>("verifyBackup");
+        QTRY_VERIFY2_WITH_TIMEOUT(check->isEnabled(), qPrintable(check->toolTip()), 90000);
+        visit(wizard, "restore", "before check");
+        QTest::keyClick(check, Qt::Key_Space);
+      }
+      if (i == 1) wizard->findChild<QLineEdit*>("restoreDestination")->setText(dir.filePath("Restored"));
       QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
       if (!i) QVERIFY(wizard->findChild<QLabel*>("restoreInfo")->text().contains("Design studio"));
       visit(wizard, "restore", QString("step %1").arg(i + 1));
@@ -730,10 +736,10 @@ struct Tour {
            {"2 imported assets stay in the library."}, "Cancel Job", "Keep Running");
     sample("clearHistory", "Clear Finished Jobs", "Remove 4 finished jobs from history?",
            {"Imports and jobs with errors will stay."}, "Remove");
-    sample("closeJobs", "Active Jobs", "Pause active jobs in “Design studio” or wait for them to finish?",
-           {"Jobs pause at the next safe point. Changes already saved will stay in place.",
+    sample("closeJobs", "Active Jobs", "Jobs in “Design studio” — 2 running.",
+           {"Paused work returns to the queue next time you open the library for writing. Changes already saved stay in place.",
             "After a pause, copying starts over from a new snapshot. Published backups stay intact."},
-           "Pause and Continue Next Time", "Stay", rules::Question::Primary, "Wait and Close");
+           "Pause and Close", "Stay", rules::Question::Primary, "Wait and Close");
     modal(w, "tools.palette", "palette");
     modal(w, "help.about", "about");
     auto show = [&](const char* command, const char* name, QString key) {
@@ -970,9 +976,9 @@ struct Tour {
       auto* center = w.findChild<JobCenter*>();
       jobMenu(center->findChild<QTreeWidget*>("jobTable"), "jobTable");
       visit(center, "center", "question");
-      auto* technical = center->findChild<QPushButton*>("jobtechnical");
+      auto* technical = center->findChild<QAction*>("jobtechnical");
       QVERIFY(technical);
-      technical->click();
+      technical->trigger();
       auto* details = center->findChild<QDialog*>("jobTechnical");
       visit(details, "technical");
       details->close();

@@ -558,7 +558,7 @@ void MainWindow::changeAttention(bool mark, const QString& asset, const QString&
   });
 }
 
-bool MainWindow::finishLibrary() {
+bool MainWindow::finishLibrary(Leave intent) {
   if (finishing) return false;
   if (fileActions->preparing()) {
     fileActions->cancel();
@@ -584,41 +584,52 @@ bool MainWindow::finishLibrary() {
   // The warning and the typed text are on screen. A second attempt closes.
   if (writingNote && noteFailed) return false;
   if (importing && !importing->allowClose()) return false;
-  bool wait = false;
   if (owner && (bulk->hasJob() || jobsWindow->hasWork())) {
-    QStringList notes{tr("Jobs pause at the next safe point. Changes already saved will stay in place.")};
+    const auto pause = intent == Leave::change ? tr("Pause and Switch") :
+                       intent == Leave::disconnect ? tr("Pause and Disconnect") : tr("Pause and Close");
+    const auto wait = intent == Leave::change ? tr("Wait and Switch") :
+                      intent == Leave::disconnect ? tr("Wait and Disconnect") : tr("Wait and Close");
+    QStringList notes{tr("Paused work returns to the queue next time you open the library for writing. Changes already saved stay in place.")};
     if (jobsWindow->copying())
       notes << tr("After a pause, copying starts over from a new snapshot. Published backups stay intact.");
     rules::Question box(this, "closeJobs", tr("Active Jobs"),
-        tr("Pause active jobs in “%1” or wait for them to finish?").arg(libraryLabel->text()), notes,
-        tr("Pause and Continue Next Time"), tr("Stay"), rules::Question::Primary, tr("Wait and Close"));
-    const int answer = box.exec();
-    if (!answer) return false;
-    wait = answer == 2;
-  }
-  if (wait) {
-    JobWaitDialog waiting(this);
-    const auto update = [&] { waiting.setActivity(bulk->hasJob() ? bulk->activity() : jobsWindow->activity()); };
-    connect(jobsWindow, &JobCenter::activityChanged, &waiting, update);
-    connect(bulk, &BulkController::activityChanged, &waiting, update);
-    connect(&waiting, &JobWaitDialog::pauseRequested, &waiting, [source = owner] { source->stop(); });
-    update();
-    waiting.show();
-    // Keep the modal dialog responsive through both the edit and the
-    // remaining queue. Accept it explicitly so modal F1 help returns home.
-    if (!bulk->finish(true)) {
-      waiting.accept();
+        jobsWindow->closingSummary(libraryLabel->text(), bulk->hasJob()), notes,
+        pause, tr("Stay"), rules::Question::Primary, wait);
+    auto stay = [this] {
+      QTimer::singleShot(0, this, [this, epoch = generation] {
+        if (closed || finishing || epoch != generation || !owner) return;
+        readLibrary(true);
+        jobsWindow->pollBackup();
+      });
       return false;
+    };
+    const int answer = box.exec();
+    if (!answer) return stay();
+    if (answer == 2) {
+      const auto title = intent == Leave::change ? tr("Switching when jobs finish") :
+                         intent == Leave::disconnect ? tr("Disconnecting when jobs finish") : tr("Closing when jobs finish");
+      JobWaitDialog waiting(this, title, pause);
+      const auto update = [&] {
+        if (bulk->hasJob()) waiting.setActivity(bulk->activity(), bulk->activityPercent());
+        else waiting.setActivity(jobsWindow->activity(), jobsWindow->activityPercent());
+      };
+      connect(jobsWindow, &JobCenter::activityChanged, &waiting, update);
+      connect(bulk, &BulkController::activityChanged, &waiting, update);
+      update();
+      // No worker or stack-bound completion outlives this modal observation.
+      // Let already posted input win before committing to the close.
+      QTimer poll;
+      const auto idle = [this] { return !bulk->hasJob() && jobsWindow->drained() && owner->idle(); };
+      connect(&poll, &QTimer::timeout, &waiting, [&] {
+        if (idle()) QTimer::singleShot(0, &waiting, [&waiting, idle] {
+          if (waiting.isVisible() && idle()) waiting.accept();
+        });
+      });
+      poll.start(50);  // Hypothesis: idle observation cadence while waiting.
+      if (!waiting.exec()) return stay();
     }
-    QEventLoop loop;
-    libraryWorker.start([this, source = owner, &loop] {
-      jobsWindow->join();
-      source->wait();
-      QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
-    });
-    loop.exec();
-    waiting.accept();
-  } else if (!bulk->finish(false)) return false;
+  }
+  if (!bulk->finish(false)) return false;
   if (!owner) return true;
   workingCopies->stop();
   owner->stop();
@@ -650,7 +661,7 @@ bool MainWindow::finishLibrary() {
 void MainWindow::closeEvent(QCloseEvent* event) {
   // The window closes by itself once the stopped file check has returned.
   closeAfterCheck = fileActions->preparing();
-  if (!finishLibrary()) { event->ignore(); return; }
+  if (!finishLibrary(Leave::close)) { event->ignore(); return; }
   QMainWindow::closeEvent(event);
   if (!event->isAccepted()) return;
   closed = true;
@@ -1117,7 +1128,7 @@ void MainWindow::openLibrary(const QString& path, const QString& expectedId) {
     if (hasLibrary() && item.library_id != libraryId.toStdString() &&
         sameFolder(item.path, path.toStdU16String()))
       return makeCurrent(item.library_id);
-  if (!finishLibrary()) return;
+  if (!finishLibrary(Leave::change)) return;
   if (hasLibrary() && !options.safe && config.canSave(File::ui) && !config.problems.contains(File::ui)) {
     rememberSelection();
     save(File::ui);

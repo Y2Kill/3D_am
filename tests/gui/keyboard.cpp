@@ -231,8 +231,12 @@ void exerciseKeys() {
   auto* pages = restore->findChild<QStackedWidget*>("restoreSteps");
   QVERIFY(reach(restore->findChild<QLineEdit*>("restoreSource")));
   paste(dest + "/" + copies().front());
-  for (int i = 1; i <= 4; ++i) {
-    if (i == 3) {
+  auto* verify = restore->findChild<QPushButton*>("verifyBackup");
+  QTRY_VERIFY2_WITH_TIMEOUT(verify->isEnabled(), qPrintable(verify->toolTip()), 90000);
+  QVERIFY(reach(verify));
+  press(Qt::Key_Space);
+  for (int i = 1; i <= 3; ++i) {
+    if (i == 2) {
       QVERIFY(reach(restore->findChild<QLineEdit*>("restoreDestination")));
       paste(dir.filePath("Restored"));
     }

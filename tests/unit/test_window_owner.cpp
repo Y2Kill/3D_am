@@ -126,6 +126,40 @@ TEST_F(WindowOwner, WriterEpochDistinguishesOwnLock) {
   EXPECT_EQ(owner.writer_epoch() % 2, 0u);
 }
 
+TEST_F(WindowOwner, IdleObservationDoesNotChangeOwnership) {
+  RecordProperty("req", "ADR-0054");
+  std::binary_semaphore reached(0), release(0);
+  options.jobs.on_event = [&](const jobs::JobEvent& event) {
+    if (event.kind == jobs::EventKind::started) {
+      reached.release();
+      release.acquire();
+    }
+  };
+  Owner owner(w.root, library, options);
+  EXPECT_TRUE(owner.idle());
+  take(owner.exclusive([&]() -> Result<void> {
+    EXPECT_FALSE(owner.idle());
+    return {};
+  }));
+  owner.drafts_pending(true);
+  take(owner.write([&](auto&) -> Result<void> {
+    EXPECT_FALSE(owner.idle());
+    return {};
+  }));
+  EXPECT_TRUE(owner.idle());
+  EXPECT_TRUE(reader().library().owner().locked);
+  owner.drafts_pending(false);
+  auto ticket = take(owner.enqueue(probe()));
+  const auto started = reached.try_acquire_for(guard_timeout);
+  EXPECT_FALSE(owner.idle());
+  release.release();
+  ASSERT_TRUE(started);
+  take(ticket.finished.get());
+  owner.wait();
+  EXPECT_TRUE(owner.idle());
+  EXPECT_EQ(record(ticket.id).state, State::succeeded);
+}
+
 TEST_F(WindowOwner, EnqueueAtIdleBoundary) {
   RecordProperty("req", "ADR-0054");
   std::binary_semaphore returned(0), next(0);

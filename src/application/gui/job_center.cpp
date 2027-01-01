@@ -5,6 +5,8 @@
 #include "file_actions.hpp"
 #include "separate_window.hpp"
 #include <QApplication>
+#include <QButtonGroup>
+#include <QGroupBox>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDateTime>
@@ -79,9 +81,9 @@ void jobColumns(QTreeWidget* view) {
   auto* header = view->header();
   header->setStretchLastSection(false);
   header->setSectionResizeMode(QHeaderView::ResizeToContents);
-  header->setSectionResizeMode(1, QHeaderView::Stretch);
+  header->setSectionResizeMode(0, QHeaderView::Stretch);
   header->setMinimumSectionSize(80);
-  view->setItemDelegateForColumn(2, new ProgressDelegate(view));
+  view->setItemDelegateForColumn(1, new ProgressDelegate(view));
 }
 
 QString text(const std::string& value) { return QString::fromStdString(value); }
@@ -98,7 +100,7 @@ QString label(State state) {
     case State::paused:
       return JobCenter::tr("Paused");
     case State::needs_decision:
-      return JobCenter::tr("Needs decision");
+      return JobCenter::tr("Needs an answer");
     case State::waiting_resources:
       return JobCenter::tr("Waiting for resources");
     case State::resource_error:
@@ -128,7 +130,7 @@ bool sameRows(const JobSnapshot& current, const JobSnapshot& fresh) {
   auto values = [](const JobRow& row) {
     const auto& j = row.job;
     return std::tie(j.job_id, j.type, j.params_json, j.parent_id, j.state, j.priority, j.position, j.attempt,
-                    j.progress.done, j.progress.total, j.progress.unit, j.progress.stage, j.decision_json,
+                    j.decision_json,
                     j.result_json, j.error_json, j.created_at, j.started_at, j.finished_at, row.title, row.source,
                     row.decision, row.warnings);
   };
@@ -139,7 +141,7 @@ bool sameRows(const JobSnapshot& current, const JobSnapshot& fresh) {
   return true;
 }
 State iconState(const JobRow& row) {
-  if (!row.backupResult.isEmpty() && row.job.state == State::succeeded && row.attention)
+  if (row.job.state == State::succeeded && row.attention)
     return State::resource_error;  // Warning symbol. The stored job state remains succeeded.
   return row.job.state;
 }
@@ -203,14 +205,56 @@ class JobLabel final : public QLabel {
 QLabel* line(QVBoxLayout* layout, QString s, bool bold = false) {
   auto* l = new JobLabel(s);
   l->setTextFormat(Qt::PlainText);
+  l->setAlignment(Qt::AlignLeft | Qt::AlignTop);
   l->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   l->setWordWrap(true);
   auto font = l->font();
   font.setBold(bold);
   l->setFont(font);
   layout->addWidget(l);
+  l->setTextInteractionFlags(Qt::TextSelectableByMouse);
   return l;
 }
+// Keep each command at its natural width even in a narrow splitter.
+class ButtonRows final : public QWidget {
+ public:
+  void addWidget(QAbstractButton* button) {
+    button->setParent(this);
+    buttons.append(button);
+  }
+  bool hasHeightForWidth() const override { return true; }
+  int heightForWidth(int width) const override { return arrange(width, false); }
+  QSize sizeHint() const override { return {minimumSizeHint().width(), heightForWidth(width())}; }
+  QSize minimumSizeHint() const override {
+    QSize result;
+    for (auto* button : buttons) result = result.expandedTo(button->sizeHint());
+    return result;
+  }
+  bool empty() const { return buttons.empty(); }
+ protected:
+  void resizeEvent(QResizeEvent*) override {
+    // Reserve every wrapped line, including when this is the only visible
+    // widget in a details panel aligned to the top of the scroll area.
+    const int h = arrange(width(), true);
+    if (minimumHeight() != h || maximumHeight() != h) setFixedHeight(h);
+  }
+ private:
+  QList<QAbstractButton*> buttons;
+  int arrange(int available, bool place) const {
+    int x = 0, y = 0, height = 0;
+    for (auto* button : buttons) {
+      const auto size = button->sizeHint();
+      if (x && x + size.width() > available) {
+        y += height + rules::gap;
+        x = height = 0;
+      }
+      if (place) button->setGeometry(QRect(QPoint(x, y), size));
+      height = std::max(height, size.height());
+      x += size.width() + rules::gap;
+    }
+    return y + height;
+  }
+};
 constexpr int pageSize = 100;  // Presentation hypothesis, not a storage limit.
 }  // namespace
 JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(parent) {
@@ -220,7 +264,25 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   resize(1000, 680);
   commands.setMaxThreadCount(1);
   auto* main = new QVBoxLayout(this);
+  rules::applySpacing(main);
   auto* tools = new QHBoxLayout;
+  auto* strip = new QWidget;
+  strip->setObjectName("jobFilters");
+  auto* row = new QHBoxLayout(strip);
+  rules::applySpacing(row, 0);
+  row->setSpacing(0);
+  filters = new QButtonGroup(this);
+  filterLabels = {tr("All"), tr("Active"), tr("Needs an Answer"), tr("Problems"), tr("History")};
+  for (int i = 0; i < filterLabels.size(); ++i) {
+    auto* button = new rules::ToggleButton;
+    button->setCheckable(true);
+    button->setText(filterLabels[i]);
+    button->setObjectName("jobFilter" + QString::number(i));
+    filters->addButton(button, i);
+    row->addWidget(button);
+  }
+  filters->button(0)->setChecked(true);
+  tools->addWidget(strip);
   search = new QLineEdit;
   search->setObjectName("jobSearch");
   search->setPlaceholderText(tr("Search jobs, sources and assets"));
@@ -233,35 +295,27 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
     search->selectAll();
   });
   tools->addWidget(search, 1);
-  older = new QCheckBox(tr("Show older imports"));
+  older = new QCheckBox(tr("Show Older Imports"));
   older->hide();
   tools->addWidget(older);
-  clear = new QPushButton(tr("Clear finished…"));
+  clear = new QPushButton(tr("Clear Finished…"));
   clear->setObjectName("clearJobs");
+  clear->setAutoDefault(false);  // Enter in the search field must not clear the history.
   connect(clear, &QPushButton::clicked, this, &JobCenter::clearFinished);
-  tools->addWidget(clear);
+  search->setMinimumWidth(100);
   main->addLayout(tools);
   notice = line(main, {});
   notice->setObjectName("jobNotice");
   notice->hide();
   auto* body = new QHBoxLayout;
-  filters = new QListWidget;
-  filters->setObjectName("jobFilters");
-  filters->setAccessibleName(tr("Job filters"));
-  filters->addItems({tr("All"), tr("Active"), tr("Needs decision"), tr("Attention"), tr("History")});
-  filters->setCurrentRow(0);
-  filters->setFixedWidth(filters->sizeHintForColumn(0) + 18);
-  filters->setSpacing(2);
-  body->addWidget(filters);
   auto* split = new QSplitter;
   split->setChildrenCollapsible(false);
   body->addWidget(split, 1);
   tree = new QTreeWidget;
   tree->setObjectName("jobTable");
   tree->setAccessibleName(tr("Jobs"));
-  tree->setHeaderLabels({tr("Status"), tr("Job"), tr("Progress"), tr("Started"), tr("Ended"), tr("Action")});
-  tree->header()->moveSection(5, 1);
-  tree->header()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
+  tree->setHeaderLabels({tr("Job"), tr("State"), tr("Started")});
+  emptyTable = rules::emptyHint(tree->viewport(), tr("No jobs match. Change the filters or search."));
   tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
   tree->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(tree, &QWidget::customContextMenuRequested, this, [this](QPoint p) { contextActions(tree, p); });
@@ -285,9 +339,11 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   auto* panel = new QWidget;
   details = new QVBoxLayout(panel);
   details->setAlignment(Qt::AlignTop);
+  rules::applySpacing(details, rules::gap);
   heading = line(details, tr("Select a job"), true);
   heading->setObjectName("jobHeading");
   progressText = line(details, {});
+  progressText->setObjectName("jobProgressText");
   progress = new QProgressBar;
   progress->setAccessibleName(tr("Job progress"));
   progress->setTextVisible(false);
@@ -295,14 +351,23 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   details->addWidget(progress);
   scroll->setWidget(panel);
   split->addWidget(scroll);
-  split->setSizes({620, 220});
+  split->setSizes({620, 365});
   main->addLayout(body, 1);
   batchNotice = line(main, {});
   batchNotice->setObjectName("jobBatchResult");
   batchNotice->hide();
-  count = line(main, {});
+  auto* footer = new QHBoxLayout;
+  main->addLayout(footer);
+  footer->addWidget(clear);
+  count = new QLabel;
+  footer->addWidget(count);
+  footer->addStretch();
+  auto* closeButton = new QPushButton(tr("Close"));
+  closeButton->setAutoDefault(false);
+  footer->addWidget(closeButton);
+  connect(closeButton, &QPushButton::clicked, this, &QDialog::close);
   count->setObjectName("jobCount");
-  connect(filters, &QListWidget::currentRowChanged, this, [this] { fill(); });
+  connect(filters, &QButtonGroup::idClicked, this, [this] { fill(); });
   connect(search, &QLineEdit::textChanged, this, [this] { fill(); });
   connect(older, &QCheckBox::toggled, this, [this] { fill(); });
   connect(tree, &QTreeWidget::itemSelectionChanged, this, [this] { describe(); });
@@ -353,7 +418,7 @@ void JobCenter::changeEvent(QEvent* event) {
   auto recolor = [this](const auto& view) {
     for (auto it = view.cbegin(); it != view.cend(); ++it) {
       auto row = rows.entries.constFind(primary(it.key()));
-      if (row != rows.entries.cend()) it.value()->setIcon(0, symbol(iconState(*row)));
+      if (row != rows.entries.cend()) it.value()->setIcon(1, symbol(iconState(*row)));
     }
   };
   recolor(items);
@@ -392,8 +457,30 @@ void JobCenter::apply(const Snapshot& snap, bool poll) {
       fresh.entries.insert(id, rows.entries.value(id));
     }
   }
-  if (poll) rows.schedule = fresh.schedule;
-  if (poll && windowReady == window->hasLibrary() && blocked == reason && sameRows(rows, fresh)) return;
+  if (poll) {
+    const auto& old = rows.schedule;
+    const auto& next = fresh.schedule;
+    const bool changed = bool(old) != bool(next) || (old && next &&
+        std::tie(old->to, old->interval_seconds, old->include_trash, old->verify_source, old->last_run,
+                 old->last_success, old->last_failure, old->last_outcome, old->last_error) !=
+        std::tie(next->to, next->interval_seconds, next->include_trash, next->verify_source, next->last_run,
+                 next->last_success, next->last_failure, next->last_outcome, next->last_error));
+    rows.schedule = next;
+    if (changed) emit activityChanged();
+  }
+  if (poll && windowReady == window->hasLibrary() && blocked == reason && sameRows(rows, fresh)) {
+    // A progress-only poll must leave selections and open menus intact.
+    for (auto it = fresh.entries.cbegin(); it != fresh.entries.cend(); ++it) {
+      if (it->job.state != State::running) continue;
+      auto& old = rows.entries[it.key()].job.progress;
+      const auto& next = it->job.progress;
+      if (old.done == next.done && old.total == next.total && old.unit == next.unit && old.stage == next.stage) continue;
+      old = next;
+      updateProgress(it.key());
+      emit activityChanged();
+    }
+    return;
+  }
   windowReady = window->hasLibrary();
   blocked = reason;
   clear->setEnabled(writable() && !pending);
@@ -428,7 +515,7 @@ void JobCenter::openCenter(QString id, bool questions) {
   if (!windowReady) return;
   if (!id.isEmpty() || questions) {
     search->clear();
-    filters->setCurrentRow(questions ? 2 : 0);
+    filters->button(questions ? 2 : 0)->setChecked(true);
     if (questions)
       for (const auto& key : rows.order)
         if (rows.entries[key].job.state == State::needs_decision) {
@@ -450,7 +537,7 @@ void JobCenter::receive(const am::jobs::JobEvent& e) {
     it->rate = e.rate.value_or(0);
     if (e.import_progress && !e.import_progress->source.empty())
       it->title = it->source = text(e.import_progress->source);
-    if (tree->selectedItems().size() == 1 && selected() == id) heading->setText(title(id) + "\n" + label(it->job.state));
+    if (tree->selectedItems().size() == 1 && selected() == id && heading->text() != title(id)) heading->setText(title(id));
     updateProgress(id);
     emit activityChanged();
     return;
@@ -504,6 +591,12 @@ QString JobCenter::title(const QString& id) const {
       for (const auto& item : row.params["items"].toArray()) ids.insert(item.toObject()["asset_id"].toString());
     }
     fields.removeDuplicates();
+    if (fields.size() == 1) {
+      const auto action = rows.entries.constFind(groups.value(id).first())->params["action"].toString();
+      if (action == "trash") return tr("Move to Trash");
+      if (action == "restore") return tr("Restore");
+      if (action == "purge") return tr("Delete Permanently");
+    }
     if (ids.size() == 1) return tr("Edit 1 asset · %1").arg(fields.join(", "));
     return tr("Edit %1 assets · %2").arg(ids.size()).arg(fields.join(", "));
   }
@@ -516,9 +609,14 @@ QString JobCenter::title(const QString& id) const {
   }
   if (row.job.type == "metadata.bulk" && row.group.isEmpty()) {
     n = row.params["items"].toArray().size();
+    if (row.params["action"] == "trash") return tr("Move to Trash");
+    if (row.params["action"] == "restore") return tr("Restore");
+    if (row.params["action"] == "purge") return tr("Delete Permanently");
     if (row.invalid || row.title.isEmpty()) return tr("Bulk edit");
     return n == 1 ? tr("Edit 1 asset · %1").arg(row.title) : tr("Edit %1 assets · %2").arg(n).arg(row.title);
   }
+  if ((row.job.type == "import.asset" || row.job.type == "export.asset") && row.title != tr("Asset"))
+    return (row.job.type == "import.asset" ? tr("Import “%1”") : tr("Export “%1”")).arg(row.title);
   return row.title;
 }
 int JobCenter::percent(const QString& id) const {
@@ -533,12 +631,79 @@ int JobCenter::percent(const QString& id) const {
   return int(std::round(std::min(1., double(*p.done) / double(*p.total)) * 100));
 }
 
+QString JobCenter::questionText(const QString& kind) {
+  if (kind == "probe") return tr("Continue the test job?");
+  if (kind == "am.import.run.asset_in_trash") return tr("This asset is in Trash and its source has changed.");
+  return guiMessage(kind.toStdString());
+}
+
 void JobCenter::setProgress(QTreeWidgetItem* item, const QString& id) const {
-  item->setToolTip(1, item->text(1));
-  const auto label = progressLabel(id);
-  item->setText(2, item->treeWidget() == dockList && item->text(0) == label ? QString() : label);
-  item->setData(2, Qt::UserRole, percent(id));
-  item->setToolTip(2, progressLabel(id, true));
+  constexpr int name = 0;
+  const auto& row = rows.entries.constFind(primary(id)).value();
+  item->setToolTip(name, item->text(name));
+  const bool active = row.job.state == State::running;
+  auto value = stateText(id);
+  if (item->treeWidget() == dockList && row.job.state == State::needs_decision) {
+    const auto kind = row.decision["kind"].toString();
+    const auto prompt = questionText(kind);
+    if (!prompt.isEmpty() && prompt != kind) value = prompt;
+  }
+  item->setText(name + 1, value);
+  item->setData(name + 1, Qt::UserRole, active ? percent(id) : -1);
+  item->setToolTip(name + 1, active ? progressLabel(id, true) : value);
+}
+
+QString JobCenter::stateText(const QString& id) const {
+  const auto& row = rows.entries.constFind(primary(id)).value();
+  if (!row.backupResult.isEmpty()) return row.backupResult;
+  if (row.job.state == State::running) return progressLabel(id);
+  if (!job_finished(row.job.state) || row.job.state == State::cancelled) return label(row.job.state);
+  if (row.job.type == "metadata.bulk") {
+    QSet<QString> changed, same, failed;
+    for (const auto& part : family(id)) {
+      const auto& result = rows.entries.constFind(part)->result;
+      const auto output = result.contains("checkpoint") ? result["checkpoint"].toObject() : result;
+      for (auto value : output["rows"].toArray()) {
+        const auto asset = value.toObject();
+        const auto key = asset["asset_id"].toString();
+        if (key.isEmpty()) continue;
+        if (asset["outcome"] == "changed") changed.insert(key);
+        else if (asset["outcome"] == "no_op") same.insert(key);
+        else failed.insert(key);
+      }
+    }
+    if (!failed.empty() || !same.empty()) {
+      QStringList parts;
+      same.subtract(changed).subtract(failed);
+      const auto partial = changed & failed;
+      changed.subtract(partial);
+      failed.subtract(partial);
+      if (!changed.empty()) parts << tr("%1 changed").arg(changed.size());
+      if (!partial.empty()) parts << tr("%1 partially changed").arg(partial.size());
+      if (!same.empty()) parts << tr("%1 needed no changes").arg(same.size());
+      if (!failed.empty()) parts << tr("%1 not changed").arg(failed.size());
+      if (row.job.state == State::failed) parts.prepend(label(row.job.state));
+      return parts.join(", ");
+    }
+  }
+  if (children.contains(id)) {
+    int done = 0, failed = 0, skipped = 0;
+    for (const auto& key : children.value(id)) {
+      const auto& part = rows.entries.constFind(key).value();
+      if (job_action_allowed(part.job.state, "retry")) ++failed;
+      else if (part.job.state == State::succeeded) {
+        if (part.result["status"] == "skipped") ++skipped;
+        else ++done;
+      }
+    }
+    if (failed) {
+      auto text = tr("%1 done, %2 failed").arg(done).arg(failed);
+      if (skipped) text += tr(", %1 skipped").arg(skipped);
+      return text;
+    }
+  }
+  if (row.job.state == State::succeeded && row.attention) return tr("Completed with issues");
+  return label(row.job.state);
 }
 
 QString JobCenter::progressLabel(const QString& id, bool showRate) const {
@@ -554,6 +719,7 @@ QString JobCenter::progressLabel(const QString& id, bool showRate) const {
     return guiMessage("am.jobs.rebuild_superseded");
   if (!row.backupResult.isEmpty()) {
     if (row.job.state == State::failed) return row.warnings.value(0, tr("No backup published"));
+    if (!row.result["assets"].isDouble()) return row.backupResult;
     const auto copied = row.result["assets"].toInteger();
     return copied == 1 ? tr("One asset copied") : tr("%1 assets copied").arg(copied);
   }
@@ -577,7 +743,7 @@ QString JobCenter::progressLabel(const QString& id, bool showRate) const {
     if (bytes) {
       // Import rates cover the entire attempt, including replayed prefixes.
       if (showRate) value += tr(" · %1/s").arg(dataSizeText(row.rate));
-    } else {
+    } else if (showRate) {
       value += tr(" · %1 %2/s").arg(row.rate, 0, 'f', 2).arg(text(p.unit));
       const auto seconds = std::ceil(double(*p.total - *p.done) / row.rate);
       if (std::isfinite(seconds)) value += tr(" · ≈ %1 s left").arg(seconds, 0, 'f', 0);
@@ -598,44 +764,53 @@ void JobCenter::fill(QString select) {
   for (auto it = items.cbegin(); it != items.cend(); ++it)
     if (it.value()->isExpanded()) expanded.insert(it.key());
   const auto needle = search->text().trimmed();
-  const auto filter = filters->currentRow();
+  const auto filter = filters->checkedId();
   const auto before = cutoff()();
   older->setVisible(filter == 4 && !before.empty());
   visible.clear();
+  int counts[5]{};
   QSet<QString> seen;
   for (const auto& key : rows.order) {
-    const auto& r = rows.entries[key];
+    const auto& r = rows.entries.constFind(key).value();
     if (r.job.parent_id) continue;
     auto id = r.group.isEmpty() ? key : "@" + r.group;
-    if (seen.contains(id)) continue;
-    seen.insert(id);
-    bool active = false, ask = false, attention = false;
-    bool found = needle.isEmpty() || title(id).contains(needle, Qt::CaseInsensitive);
-    for (const auto& child : family(id)) {
-      const auto& row = rows.entries[child];
+    if (!r.group.isEmpty()) {
+      if (seen.contains(id)) continue;
+      seen.insert(id);
+    }
+    bool active = !job_finished(r.job.state), ask = r.job.state == State::needs_decision, attention = r.attention;
+    bool found = needle.isEmpty() || r.title.contains(needle, Qt::CaseInsensitive) ||
+                 r.source.contains(needle, Qt::CaseInsensitive);
+    if (!found && (id != key || r.job.type == "import.run" || r.job.type == "export.run" || r.job.type == "metadata.bulk"))
+      found = title(id).contains(needle, Qt::CaseInsensitive);
+    const auto& parts = r.group.isEmpty() ? children : groups;
+    auto list = parts.constFind(id);
+    if (list != parts.cend()) for (const auto& part : *list) {
+      const auto& row = rows.entries.constFind(part).value();
       active |= !job_finished(row.job.state);
       ask |= row.job.state == State::needs_decision;
       attention |= row.attention;
-      found |= row.title.contains(needle, Qt::CaseInsensitive) || row.source.contains(needle, Qt::CaseInsensitive);
+      if (!found) found = row.title.contains(needle, Qt::CaseInsensitive) || row.source.contains(needle, Qt::CaseInsensitive);
     }
-    if (filter == 4 && !older->isChecked() && !attention && r.job.type == "import.run" && r.job.finished_at &&
-        *r.job.finished_at < before)
-      continue;
-    if (!found || (filter == 1 && !active) || (filter == 2 && !ask) || (filter == 3 && !attention) ||
-        (filter == 4 && active))
-      continue;
-    visible << id;
+    if (!found) continue;
+    const bool old = !older->isChecked() && !attention && r.job.type == "import.run" && r.job.finished_at &&
+                     *r.job.finished_at < before;
+    const bool matches[] = {true, active, ask, attention, !active && !old};
+    for (int i = 0; i < 5; ++i) counts[i] += matches[i];
+    if (matches[filter]) visible << id;
   }
+  for (int i = 0; i < 5; ++i)
+    filters->button(i)->setText(filterLabels[i] + " " + QString::number(counts[i]));
+  emptyTable->setVisible(visible.empty());
   if (filter == 4)
     std::reverse(visible.begin(), visible.end());
   else
     std::stable_partition(visible.begin(), visible.end(),
-                          [this](const auto& id) { return !job_finished(rows.entries[primary(id)].job.state); });
+                          [this](const auto& id) { return !job_finished(rows.entries.constFind(primary(id))->job.state); });
   count->setText(visible.size() == 1 ? tr("1 job shown") : tr("%1 jobs shown").arg(visible.size()));
   tree->setUpdatesEnabled(false);
   items.clear();
   tree->clear();
-  tree->setColumnHidden(5, true);
   more(std::max(pageSize, loaded));
   if (previous.size() > 1) {
     for (const auto& id : previous) {
@@ -646,6 +821,7 @@ void JobCenter::fill(QString select) {
   }
   const auto parent = rows.entries.value(select).job.parent_id;
   const bool keepSelection = visible.contains(parent ? text(*parent) : select);
+  if (!navigate && !keepSelection && !items.contains(select)) select.clear();
   while ((navigate || keepSelection) && !items.contains(select) && tree->topLevelItemCount() < visible.size())
     more(tree->topLevelItemCount() + pageSize);
   for (const auto& id : expanded)
@@ -687,37 +863,25 @@ void JobCenter::more(int limit) {
     auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree);
     items.insert(key, item);
     item->setData(0, Qt::UserRole, key);
-    item->setText(0, row.backupResult.isEmpty() ? label(job.state) : row.backupResult);
-    item->setIcon(0, symbol(iconState(row)));
-    item->setText(1, title(key));
+    item->setIcon(1, symbol(iconState(row)));
+    item->setText(0, title(key));
     setProgress(item, key);
-    item->setText(3, when(job.started_at));
-    if (job.state != State::queued && job.state != State::running) item->setText(4, when(job.finished_at));
-    item->setToolTip(0, item->text(0));
-    item->setToolTip(3, when(job.started_at, true));
-    if (!item->text(4).isEmpty()) item->setToolTip(4, when(job.finished_at, true));
-    if (job.type == "import.run" && !targets({key}, "retry").isEmpty()) {
-      tree->setColumnHidden(5, false);
-      auto* retry = new QPushButton(tr("Retry failed"));
-      retry->setObjectName("retryImport");
-      retry->setEnabled(writable() && !pending);
-      retry->setAutoDefault(false);
-      item->setSizeHint(5, retry->sizeHint());
-      tree->setItemWidget(item, 5, retry);
-      connect(retry, &QPushButton::clicked, this, [this, key] { batch(targets({key}, "retry"), "retry"); });
-    }
+    item->setText(2, when(job.started_at));
+    auto stamp = when(job.started_at, true);
+    if (job_finished(job.state) && job.finished_at) stamp += tr("\nEnded %1").arg(when(job.finished_at, true));
+    item->setToolTip(2, stamp);
     return item;
   };
   for (int i = tree->topLevelItemCount(); i < limit && i < visible.size(); ++i) {
     const auto& id = visible.at(i);
     auto* item = add(id, nullptr);
     for (const auto& k : groups.contains(id) ? groups.value(id) : children.value(id)) add(k, item);
-    if (filters->currentRow() == 2) item->setExpanded(true);
+    if (filters->checkedId() == 2) item->setExpanded(true);
   }
 }
 void JobCenter::updateProgress(const QString& id) {
   if (auto* item = dockItems.value(id)) {
-    item->setText(1, title(id));
+    item->setText(0, title(id));
     setProgress(item, id);
   }
   if (current == id) {
@@ -726,13 +890,19 @@ void JobCenter::updateProgress(const QString& id) {
     running->setToolTip(value);
   }
   if (auto* item = items.value(id)) {
-    item->setText(1, title(id));
+    item->setText(0, title(id));
     setProgress(item, id);
   }
   if (tree->selectedItems().size() > 1 || !rows.entries.contains(id) || selected().isEmpty() || primary(selected()) != id) return;
   const auto& row = rows.entries[id];
   const auto& p = row.job.progress;
-  progressText->setText(progressLabel(selected(), true));
+  const auto value = progressLabel(selected(), true);
+  if (value != progressText->text()) {
+    const int start = progressText->selectionStart();
+    const int length = int(progressText->selectedText().size());
+    progressText->setText(value);
+    if (start >= 0 && start < value.size()) progressText->setSelection(start, std::min(length, int(value.size()) - start));
+  }
   progressText->setVisible(progressText->text() != label(row.job.state) && (row.backupResult.isEmpty() || row.job.state != State::failed));
   progress->setVisible(row.backupResult.isEmpty() && (row.job.state == State::running || (p.total && p.done)));
   if (p.done && p.total && *p.total) {
@@ -764,6 +934,7 @@ void JobCenter::describe() {
       selectedPart = parts->currentItem()->data(Qt::UserRole).toString();
     details->removeWidget(actions);
     actions->hide();
+    for (auto* a : actions->findChildren<QAction*>()) a->setObjectName({});
     for (auto* w : actions->findChildren<QWidget*>()) w->setObjectName({});
     actions->deleteLater();
   }
@@ -784,8 +955,59 @@ void JobCenter::describe() {
   actions->setProperty("jobId", id);
   const auto& row = rows.entries[id];
   const auto& j = row.job;
-  heading->setText(row.backupResult.isEmpty() ? title(key) + "\n" + label(j.state) : title(key));
+  heading->setText(title(key));
   updateProgress(id);
+  auto* menu = new QMenu(actions);
+  menu->setToolTipsVisible(true);
+  auto* footer = new ButtonRows;
+  auto* frame = new QFrame;
+  frame->setFrameShape(QFrame::StyledPanel);
+  auto* info = new QVBoxLayout(frame);
+  rules::applySpacing(info, rules::gap);
+  auto* fixes = new ButtonRows;
+  const bool question = j.state == State::needs_decision;
+  const bool trouble = row.attention || !row.errors.empty() ||
+      std::ranges::any_of(groups.value(key), [this](const auto& part) { return rows.entries[part].attention; });
+  const auto keys = selection();
+  const bool single = keys.size() == 1;
+  const bool framed = single && (question || trouble);
+  layout->addWidget(frame);
+  frame->setVisible(framed);
+  auto* body = framed ? info : layout;
+  auto* head = body;  // The first line stands beside the icon.
+  if (framed && row.backupResult.isEmpty()) {
+    auto* top = new QHBoxLayout;
+    auto* icon = new QLabel;
+    icon->setPixmap(symbol(iconState(row)).pixmap(style()->pixelMetric(QStyle::PM_SmallIconSize)));
+    top->addWidget(icon, 0, Qt::AlignTop);
+    head = new QVBoxLayout;
+    top->addLayout(head, 1);
+    info->addLayout(top);
+  }
+  if (single && !question && row.backupResult.isEmpty() && j.state != State::running)
+    line(head, j.state == State::queued ? tr("Waiting for its turn.") : stateText(key), trouble);
+  const auto reason = pending ? tr("A job command is in progress.") : blocked;
+  auto addOption = [&](QString name, QString caption, auto handler, bool mutate = true) {
+    auto* entry = menu->addAction(caption);
+    entry->setObjectName("job" + name);
+    entry->setEnabled(!mutate || (writable() && !pending));
+    if (!entry->isEnabled()) entry->setToolTip(reason);
+    connect(entry, &QAction::triggered, this, handler);
+  };
+  auto finishActions = [&] {
+    info->addWidget(fixes);
+    fixes->setVisible(!fixes->empty());
+    if (!menu->isEmpty()) {
+      auto* moreButton = new QToolButton;
+      moreButton->setText(tr("More"));
+      moreButton->setObjectName("jobMore");
+      moreButton->setMenu(menu);
+      moreButton->setPopupMode(QToolButton::InstantPopup);
+      footer->addWidget(moreButton);
+    }
+    layout->addWidget(footer);
+    footer->setVisible(!footer->empty());
+  };
   auto button = [&](QString name, QString caption, auto handler, bool mutate = true) {
     auto* b = new QPushButton(caption);
     b->setAutoDefault(false);
@@ -793,10 +1015,11 @@ void JobCenter::describe() {
     b->setAccessibleName(caption);
     b->setEnabled(!mutate || (writable() && !pending));
     connect(b, &QPushButton::clicked, this, handler);
-    layout->addWidget(b);
+    if (!b->isEnabled()) b->setToolTip(reason);
+    const bool fix = name.startsWith("Answer_") || name == "select" || name.startsWith("retry");
+    (framed && fix ? fixes : footer)->addWidget(b);
     return b;
   };
-  const auto keys = selection();
   if (keys.size() > 1 || groups.contains(key)) {
     heading->setText(keys.size() > 1 ? tr("%1 selected").arg(keys.size()) : title(key));
     progressText->hide();
@@ -808,9 +1031,12 @@ void JobCenter::describe() {
       const auto* command = window->registry().find("jobs." + verb.toStdString());
       if (!command) continue;
       const auto caption = QCoreApplication::translate("WindowCommands", command->title.c_str());
-      button(verb, tr("%1 %2").arg(caption).arg(ids.size()), [this, ids, verb] { batch(ids, verb); });
+      auto run = [this, ids, verb] { batch(ids, verb); };
+      if (verb == "remove") addOption(verb, tr("Remove from History %1…").arg(ids.size()), run);
+      else button(verb, tr("%1 %2").arg(single && verb == "retry" ? tr("Retry Failed") : caption).arg(ids.size()), run);
     }
     if (keys.size() > 1) {
+      finishActions();
       actions->show();
       return;
     }
@@ -818,21 +1044,20 @@ void JobCenter::describe() {
   auto allowed = [&](std::string_view verb) { return job_action_allowed(j.state, verb); };
   if (allowed("answer")) {
     const auto kind = row.decision["kind"].toString();
-    auto prompt = guiMessage(kind.toStdString());
-    if (kind == "probe") prompt = tr("Continue the test job?");
-    line(layout, prompt, true)->setObjectName("jobQuestion");
+    const auto prompt = questionText(kind);
+    line(head, prompt, true)->setObjectName("jobQuestion");
     if (prompt == kind) {
       auto* dataView = new QPlainTextEdit(text(j.decision_json.value_or("{}")));
       dataView->setReadOnly(true);
       dataView->setAccessibleName(tr("Question data"));
       dataView->setMaximumHeight(120);
-      layout->addWidget(dataView);
+      body->addWidget(dataView);
     } else if (kind == "am.import.run.asset_in_trash")
-      line(layout, tr("Skip leaves the asset in Trash. Retry checks its location again."));
+      line(body, tr("Skip leaves it in Trash. To import it again, restore it or delete it permanently first, then choose Retry."));
     else if (kind == "am.import.run.ready_conflict")
-      line(layout, tr("Skip leaves the existing asset unchanged."));
+      line(body, tr("Skip leaves the existing asset unchanged."));
     else if (kind == "am.import.run.child_decision")
-      line(layout, tr("Retry checks the import again after you resolve the asset questions."));
+      line(body, tr("Retry checks the import again after you resolve the asset questions."));
     for (const auto& opt : row.decision["options"].toArray()) {
       if (!opt.isString()) continue;
       const auto choice = opt.toString();
@@ -848,11 +1073,11 @@ void JobCenter::describe() {
   } else if (row.decision["kind"].toString() == "am.import.run.child_decision") {
     // Older histories can retain a question after a transition. Show it
     // as recorded, without offering a second answer.
-    line(layout, guiMessage("am.import.run.child_decision"), true)->setObjectName("jobPastQuestion");
+    line(body, guiMessage("am.import.run.child_decision"), true)->setObjectName("jobPastQuestion");
     QStringList choices;
     for (const auto& option : row.decision["options"].toArray())
       if (option.isString()) choices.append(answerLabel(row.decision["kind"].toString(), option.toString()));
-    line(layout, choices.join(", "))->setObjectName("jobPastOptions");
+    line(body, choices.join(", "))->setObjectName("jobPastOptions");
   }
   if (!row.backupResult.isEmpty()) {
     auto* outcome = new QHBoxLayout;
@@ -866,12 +1091,12 @@ void JobCenter::describe() {
     font.setBold(true);
     description->setFont(font);
     outcome->addWidget(description, 1);
-    layout->addLayout(outcome);
-    if (j.state == State::failed) line(layout, tr("No backup was published."));
+    body->addLayout(outcome);
+    if (j.state == State::failed) line(body, tr("No backup was published."));
     else {
       const auto missing = row.result["failed"].toArray();
       const auto damaged = row.result["known_source_damage"].toArray();
-      if (!damaged.isEmpty()) line(layout, tr("The original assets were already damaged. Their bytes were copied."));
+      if (!damaged.isEmpty()) line(body, tr("The original assets were already damaged. Their bytes were copied."));
       if (!missing.isEmpty() || !damaged.isEmpty()) {
         auto* list = new QListWidget;
         list->setObjectName("backupLosses");
@@ -892,27 +1117,54 @@ void JobCenter::describe() {
         list->setWordWrap(true);
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         list->setTextElideMode(Qt::ElideNone);
-        layout->addWidget(list);
+        body->addWidget(list);
       }
     }
     const auto path = row.result["path"].toString(row.source);
     const QFileInfo destination(path);
-    auto* location = line(layout, destination.fileName().startsWith("am-backup-") ? destination.path() : path);
-    location->setToolTip(path);
+    auto* location = line(body, QDir::toNativeSeparators(destination.fileName().startsWith("am-backup-") ? destination.path() : path));
+    location->setToolTip(QDir::toNativeSeparators(path));
   } else if (!row.source.isEmpty() && row.source != row.title && row.source != row.params["plan_path"].toString())
-    line(layout, row.source);
-  for (const auto& problem : window->fileActions->warnings(row)) line(layout, problem);
-  if (row.backupResult.isEmpty() && row.attention && row.warnings.empty() && job_finished(j.state)) line(layout, tr("Some assets need attention."));
-  if (j.type == "library.verify" && j.state == State::succeeded)
-    line(layout, tr("%1 checked · %2 corrupt · %3 unreadable · %4 unsupported")
+    line(body, row.source);
+  for (const auto& problem : window->fileActions->warnings(row)) line(body, problem);
+  if (row.backupResult.isEmpty() && row.attention && row.warnings.empty() && job_finished(j.state) && row.errors.empty()) line(body, tr("Some assets need attention."));
+  if (j.type == "library.verify" && j.state == State::succeeded && row.result.contains("checked"))
+    line(body, tr("%1 checked · %2 corrupt · %3 unreadable · %4 unsupported")
                      .arg(row.result["checked"].toInteger())
                      .arg(row.result["corrupt"].toInteger())
                      .arg(row.result["unreadable"].toInteger())
                      .arg(row.result["unsupported"].toInteger()));
+  if (j.type == "metadata.bulk" && trouble) {
+    QStringList errors;
+    for (const auto& k : family(key)) {
+      const auto& part = rows.entries.constFind(k).value();
+      if (k != id) for (const auto& warning : part.warnings) line(body, part.title + " · " + warning);
+      const auto result = part.result.contains("checkpoint") ? part.result["checkpoint"].toObject() : part.result;
+      for (auto value : result["rows"].toArray()) {
+        const auto entry = value.toObject();
+        const auto asset = entry["asset_id"].toString();
+        if (!part.errors.contains(asset)) continue;
+        const auto problem = entry["error"].toObject()["message_id"].toString(entry["message_id"].toString());
+        auto message = rows.assets.display(asset) + " · " + part.title;
+        if (!problem.isEmpty()) message += " · " + guiMessage(problem.toStdString());
+        errors << message;
+      }
+    }
+    if (!errors.empty()) {
+      auto* list = new QListWidget;
+      list->setAccessibleName(tr("Assets with problems"));
+      list->setWordWrap(true);
+      list->setMaximumHeight(155);
+      list->addItems(errors);
+      body->addWidget(list);
+    }
+  }
   if (j.state == State::running) line(layout, tr("Started  %1").arg(when(j.started_at)))->setToolTip(when(j.started_at, true));
-  else if (j.state != State::queued)
+  else if (job_finished(j.state))
     line(layout, tr("Started  %1\nEnded    %2").arg(when(j.started_at), when(j.finished_at)))
         ->setToolTip(when(j.started_at, true) + "\n" + when(j.finished_at, true));
+  else if (j.started_at && j.state != State::queued)
+    line(layout, tr("Started  %1").arg(when(j.started_at)))->setToolTip(when(j.started_at, true));
   const auto parts = groups.contains(key) ? groups.value(key) : children.value(id);
   QStringList failed;
   bool settled = true;
@@ -929,24 +1181,26 @@ void JobCenter::describe() {
     }
   };
   if (!groups.contains(key) && allowed("pause")) perform("pause", tr("Pause"));
-  if (!groups.contains(key) && allowed("resume")) perform("resume", j.state == State::paused ? tr("Resume") : tr("Try now"));
+  if (!groups.contains(key) && allowed("resume")) perform("resume", j.state == State::paused ? tr("Resume") : tr("Try Now"));
   if (!groups.contains(key) && allowed("retry") && (!j.parent_id || (rows.entries.contains(text(*j.parent_id)) &&
                                             !job_terminal(rows.entries[text(*j.parent_id)].job.state))))
-    perform("retry", failed.isEmpty() || groups.contains(key) ? tr("Retry") : tr("Retry failed"));
-  if (!failed.isEmpty() && !groups.contains(key) && !job_finished(j.state) && !allowed("retry"))
-    button("retryFailed", tr("Retry failed"), [this, failed] {
-      batch(failed, "retry");
-    });
+    perform("retry", failed.isEmpty() || groups.contains(key) ? tr("Retry") : tr("Retry Failed"));
+  if (!failed.isEmpty() && !groups.contains(key) && !job_finished(j.state) && !allowed("retry")) {
+    auto ids = targets({key}, "retry");
+    if (!ids.empty()) button("retryFailed", tr("Retry Failed"), [this, ids] { batch(ids, "retry"); });
+  }
   if (!groups.contains(key) && allowed("cancel")) perform("cancel", tr("Cancel"));
   if (!groups.contains(key) && allowed("move") && !j.parent_id) {
-    if (!neighbour(id, -1).isEmpty()) perform("up", tr("Move up"));
-    if (!neighbour(id, 1).isEmpty()) perform("down", tr("Move down"));
+    if (!neighbour(id, -1).isEmpty()) addOption("up", tr("Move Up"), [this, id] { control(id, "up"); });
+    if (!neighbour(id, 1).isEmpty()) addOption("down", tr("Move Down"), [this, id] { control(id, "down"); });
   }
-  if (allowed("result") && !(j.type == "library.backup" && j.state == State::failed)) button("result", tr("Show result"), [this, key] { result(key, false); }, false);
-  if (!row.errors.empty() || !failed.empty())
-    button("select", tr("Select in catalog"), [this, key] { result(key, true); }, false);
+  if (allowed("result") && !(j.type == "library.backup" && j.state == State::failed)) button("result", tr("Show Result"), [this, key] { result(key, false); }, false);
+  if (!row.errors.empty() || !failed.empty() || std::ranges::any_of(parts, [this](const auto& k) { return !rows.entries[k].errors.empty(); }))
+    button("select", tr("Select in Catalog"), [this, key] { result(key, true); }, false);
+  addOption("technical", tr("Technical Details…"), [this, id] { technical(id); }, false);
   if (allowed("remove") && settled && !j.parent_id && !groups.contains(key))
-    perform("remove", tr("Remove from history"));
+    addOption("remove", tr("Remove from History…"), [this, id] { control(id, "remove"); });
+  finishActions();
   if (!parts.isEmpty()) {
     line(layout, tr("Parts and assets (%1)").arg(parts.size()), true);
     auto* list = new QListWidget;
@@ -969,7 +1223,6 @@ void JobCenter::describe() {
     connect(list, &QListWidget::itemClicked, this, pick);
     layout->addWidget(list);
   }
-  button("technical", tr("Technical details…"), [this, id] { technical(id); }, false);
   actions->show();
   if (focusedId == id && !focusedAction.isEmpty())
     if (auto* focus = actions->findChild<QWidget*>(focusedAction); focus && focus->isEnabled()) focus->setFocus();
@@ -1168,7 +1421,8 @@ void JobCenter::control(QString id, QString verb) {
   if (!writable()) window->warn(blocked);
   // The queue may have moved the job meanwhile. The answer still holds
   // while the new state accepts the same command.
-  if (!writable() || !rows.entries.contains(id) || !job_action_allowed(rows.entries[id].job.state, verb.toStdString()))
+  const auto command = verb == "up" || verb == "down" ? "move" : verb.toStdString();
+  if (!writable() || !rows.entries.contains(id) || !job_action_allowed(rows.entries[id].job.state, command))
     return;
   if (verb == "up" || verb == "down") {
     auto before = neighbour(id, verb == "up" ? -1 : 1);
@@ -1185,6 +1439,7 @@ void JobCenter::control(QString id, QString verb) {
 void JobCenter::dispatch(Work action, std::function<void()> completed) {
   if (!writable() || pending || window->finishing) return;
   pending = true;
+  updateDock();
   clear->setEnabled(false);
   describe();
   commands.start([this, owner = window->owner, action = std::move(action), completed = std::move(completed)] {
@@ -1192,6 +1447,7 @@ void JobCenter::dispatch(Work action, std::function<void()> completed) {
     QMetaObject::invokeMethod(this, [this, source = std::weak_ptr(owner), done = std::move(done), completed] {
       if (!window->owner || window->owner != source.lock() || !windowReady) return;
       pending = false;
+      updateDock();
       clear->setEnabled(writable());
       if (!done) window->warn(guiMessage(done.error()), done.error().message_id);
       if (!window->finishing) window->readLibrary(true);
@@ -1289,10 +1545,11 @@ void JobCenter::installDock(QDockWidget* host) {
   dockList->setAccessibleName(tr("Active jobs"));
   dockList->setRootIsDecorated(false);
   dockList->setAlternatingRowColors(true);
-  dockList->setHeaderLabels({tr("Status"), tr("Job"), tr("Progress"), tr("Action")});
+  dockList->setHeaderLabels({tr("Job"), tr("State"), tr("Control"), tr("Action")});
   dockList->setHeaderHidden(true);
   jobColumns(dockList);
-  // The name column takes the slack and is the only one shortened.
+  dockList->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+  // Job and State share the space left by the action buttons.
   dockList->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
   dockList->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
   // A narrow window adds the bar below the rows.
@@ -1351,7 +1608,7 @@ void JobCenter::updateDock() {
   current = active.value(0);
   running->setVisible(!current.isEmpty());
   auto* flag = window->indicator;
-  const auto caption = tr("Needs decision: %1").arg(questions.size());
+  const auto caption = tr("Needs an answer: %1").arg(questions.size());
   if (!questions.isEmpty() && flag->text() != caption) window->recordMessage(caption);
   flag->setText(caption);
   flag->setVisible(!questions.isEmpty());
@@ -1360,21 +1617,28 @@ void JobCenter::updateDock() {
   for (const auto& id : questions + active + queue) {
     const auto& job = rows.entries[id].job;
     const auto& row = rows.entries[id];
-    auto* item = new QTreeWidgetItem(dockList, {row.backupResult.isEmpty() ? label(job.state) : row.backupResult,
-                                                title(id), progressLabel(id)});
+    auto* item = new QTreeWidgetItem(dockList, {title(id)});
     dockItems.insert(id, item);
-    item->setIcon(0, symbol(iconState(row)));
+    item->setIcon(1, symbol(iconState(row)));
     item->setData(0, Qt::UserRole, id);
-    item->setToolTip(0, item->text(0));
     setProgress(item, id);
-    auto* open = new QPushButton(job.state == State::needs_decision ? tr("Answer…") : tr("Details…"));
-    open->setEnabled(writable() || job.state != State::needs_decision);
-    open->setAccessibleName(open->text() + " " + title(id));
-    item->setSizeHint(3, open->sizeHint());
-    open->setProperty("jobId", id);
-    dockList->setItemWidget(item, 3, open);
-    if (id == focusedId && open->text() == focusedAction && open->isEnabled()) open->setFocus();
-    connect(open, &QPushButton::clicked, this, [this, id] { openCenter(id); });
+    auto add = [&](int column, QString caption, bool write, auto handler) {
+      auto* b = new QPushButton(caption);
+      b->setEnabled(!write || (writable() && !pending));
+      if (!b->isEnabled()) b->setToolTip(pending ? tr("A job command is in progress.") : blocked);
+      b->setAccessibleName(caption + " " + title(id));
+      b->setProperty("jobId", id);
+      item->setSizeHint(column, b->sizeHint());
+      dockList->setItemWidget(item, column, b);
+      if (id == focusedId && caption == focusedAction && b->isEnabled()) b->setFocus();
+      connect(b, &QPushButton::clicked, this, handler);
+    };
+    if (job.state == State::running)
+      add(2, tr("Pause"), true, [this, id] { control(id, "pause"); });
+    if (job.state == State::paused)
+      add(2, tr("Resume"), true, [this, id] { control(id, "resume"); });
+    const bool ask = job.state == State::needs_decision;
+    add(3, ask ? tr("Answer…") : tr("Details…"), ask, [this, id] { openCenter(id); });
     if (id == selectedId) dockList->setCurrentItem(item);
     if (id == current) updateProgress(id);
   }
@@ -1402,7 +1666,7 @@ void JobCenter::sizeDock() {
     if (dockList->horizontalScrollBar()->maximum() > 0) content += dockList->horizontalScrollBar()->sizeHint().height();
     int least = content;
     for (int i = 0; i < dockList->topLevelItemCount(); ++i) {
-      const int row = std::max(dockList->topLevelItem(i)->sizeHint(3).height(), dockList->fontMetrics().height() + 6);
+      const int row = dockList->sizeHintForRow(i);
       content += row;
       if (i == 0) least += row;  // The first job stays whole at any window size.
     }
@@ -1466,10 +1730,9 @@ void JobCenter::clearFinished() {
         });
       });
 }
-JobWaitDialog::JobWaitDialog(QWidget* parent) : QDialog(parent) {
+JobWaitDialog::JobWaitDialog(QWidget* parent, QString title, QString pauseText) : QDialog(parent) {
   setObjectName("waitJobs");
-  setWindowTitle(tr("Waiting for jobs to finish"));
-  setWindowFlag(Qt::WindowCloseButtonHint, false);
+  setWindowTitle(title.isEmpty() ? tr("Closing when jobs finish") : title);
   setModal(true);
   auto* layout = new QVBoxLayout(this);
   activity = new QLabel;
@@ -1479,21 +1742,54 @@ JobWaitDialog::JobWaitDialog(QWidget* parent) : QDialog(parent) {
   activity->setMinimumWidth(320);
   activity->setMaximumWidth(430);
   layout->addWidget(activity);
-  auto* bar = new QProgressBar;
+  rules::applySpacing(layout);
+  bar = new QProgressBar;
   bar->setAccessibleName(windowTitle());
+  bar->setTextVisible(false);
   bar->setRange(0, 0);
   layout->addWidget(bar);
-  pause = new QPushButton(tr("Pause and close"));
+  auto* buttons = new QDialogButtonBox;
+  auto* pause = buttons->addButton(pauseText.isEmpty() ? tr("Pause and Close") : pauseText, QDialogButtonBox::AcceptRole);
   pause->setObjectName("pauseAndClose");
-  layout->addWidget(pause, 0, Qt::AlignRight);
-  connect(pause, &QPushButton::clicked, this, [this] {
-    pause->setEnabled(false);
-    activity->setText(tr("Pausing at the next safe point…"));
-    emit pauseRequested();
-  });
+  auto* stay = buttons->addButton(tr("Stay"), QDialogButtonBox::RejectRole);
+  stay->setObjectName("stayJobs");
+  connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  layout->addWidget(buttons);
+  // Only inside the dialog do these last: Enter keeps the library open.
+  stay->setDefault(true);
+  stay->setFocus();
+  rules::sizeToContents(*this, rules::questionWidth);
 }
-void JobWaitDialog::setActivity(const QString& value) {
-  if (pause->isEnabled()) activity->setText(value.isEmpty() ? tr("Finishing jobs…") : value);
+void JobWaitDialog::setActivity(const QString& value, int percent) {
+  activity->setText(value.isEmpty() ? tr("Finishing jobs…") : value);
+  bar->setRange(0, percent < 0 ? 0 : 100);
+  if (percent >= 0) bar->setValue(percent);
+}
+
+int JobCenter::activityPercent() const {
+  return current.isEmpty() || !rows.entries.contains(current) ? -1 : percent(current);
+}
+
+bool JobCenter::drained() const {
+  return !starting && !checkingBackup && !pending && !commands.activeThreadCount() && !queueWorker.activeThreadCount();
+}
+
+QString JobCenter::closingSummary(const QString& library, bool bulk) const {
+  QSet<QString> active, queued;
+  for (const auto& row : rows.entries) {
+    const auto& job = row.job;
+    if (job.state != State::running && job.state != State::queued) continue;
+    const auto key = row.group.isEmpty() ? text(job.parent_id.value_or(job.job_id)) : "@" + row.group;
+    if (job.state == State::running) active.insert(key);
+    else if (!job.parent_id) queued.insert(key);
+  }
+  queued.subtract(active);
+  QStringList list;
+  if (!active.empty()) list << tr("%1 running").arg(active.size());
+  if (!queued.empty()) list << tr("%1 queued").arg(queued.size());
+  if (list.isEmpty()) return bulk ? tr("Preparing changes in “%1”.").arg(library) : tr("Finishing work in “%1”.").arg(library);
+  return tr("Jobs in “%1” — %2.").arg(library, list.join(", "));
 }
 QString JobCenter::activity() const {
   if (!current.isEmpty() && rows.entries.contains(current)) return title(current) + " · " + progressLabel(current);
@@ -1525,7 +1821,7 @@ bool JobCenter::hasWork() const {
 }
 void JobCenter::verify() {
   if (!writable() || pending) return;
-  filters->setCurrentRow(0);
+  filters->button(0)->setChecked(true);
   search->clear();
   openCenter();
   auto id = std::make_shared<QString>();

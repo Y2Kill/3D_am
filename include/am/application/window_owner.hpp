@@ -70,6 +70,8 @@ class WindowOwner {
   void drafts_pending(bool);
   Result<void> exclusive(const std::function<Result<void>()>&);
   void stop() noexcept;
+  // Same predicate as wait(). A retained draft connection alone is idle.
+  bool idle() const;
   void wait();
   // After a veto in the draft dialog, keep the existing subscriptions.
   // Only called by the window after stop + wait with no submitters.

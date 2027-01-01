@@ -209,6 +209,7 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
   QSet<QString> wanted;
   for (const auto& record : *records) {
     auto row = describeJob(record);
+    if (record.type == "metadata.bulk") wanted.unite(row.errors);
     if (record.parent_id) wanted.insert(row.result["asset_id"].toString(row.params["asset_id"].toString()));
     if (record.type == "library.backup") {
       wanted.unite(row.errors);

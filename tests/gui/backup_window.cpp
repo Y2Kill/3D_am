@@ -50,15 +50,29 @@ void accessible(QWidget* w) {
 
 void captureBackup(MainWindow& window, QWidget& dialog, const QString& page) {
   const auto original = dialog.size();
+  if (page == "schedule-error") {
+    auto* space = dialog.findChild<QLabel*>("backupSpace");
+    QTRY_VERIFY2_WITH_TIMEOUT(space->text().contains("outside"), qPrintable(space->text()), 90000);
+  }
   const auto output = qEnvironmentVariable("AM_DAMAGE_ROOT", root);
   for (auto theme : {QString("light"), QString("dark")}) {
     window.findChild<QAction*>("theme." + theme)->trigger();
-    for (const auto size : {QSize(1000, 680), QSize(640, 480)}) {
+    for (const auto size : {QSize(1000, 680), QSize(640, 480), QSize(1, 1)}) {
+      if (size.width() == 1 && !qEnvironmentVariableIsSet("AM_T146_SHOTS")) continue;
       dialog.resize(size);
       QApplication::processEvents();
-      // Changing themes can change the font metrics and the dialog minimum.
-      const auto expected = size.expandedTo(dialog.minimumSize());
+      // Resizing a splitter posts a new layout request when actions wrap.
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
       dialog.resize(size);
+      QApplication::processEvents();
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+      if (page == "multiple" && size.width() == 640) {
+        auto* more = dialog.findChild<QToolButton*>("jobMore");
+        QVERIFY(more);
+        QTRY_VERIFY2_WITH_TIMEOUT(!more->visibleRegion().isEmpty(),
+            qPrintable(QString("More y %1, available %2").arg(more->y()).arg(more->parentWidget()->height())), 90000);
+      }
+      const auto expected = size.expandedTo(dialog.minimumSize());
       auto image = dialog.grab();
       QCOMPARE(image.deviceIndependentSize().toSize(), expected);
       auto file = output + "/" + page + "-" + theme + "-" + QString::number(expected.width()) + "x" +
@@ -103,19 +117,33 @@ void exerciseRestore() {
   auto* next = wizard->findChild<QPushButton*>("restoreNext");
   auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
   source->setText(folder);
-  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), 30000);
   accessible(source);
   accessible(next);
   QVERIFY(!wizard->findChild<QLabel*>("restoreInfo")->text().contains(QRegularExpression("\\dT\\d")));
   captureBackup(window, *wizard, "restore-1-folder");
-  QTest::keyClick(next, Qt::Key_Space);
+  QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
   QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
-  QCOMPARE(pages->currentIndex(), 1);
+  QCOMPARE(pages->currentIndex(), 0);
   auto* level = wizard->findChild<QComboBox*>("restoreLevel");
-  QCOMPARE(level->currentIndex(), 2);
+  QCOMPARE(level->currentData().toInt(), int(am::backup::Level::content));
+  for (const auto depth : {am::backup::Level::copied, am::backup::Level::structure,
+                           am::backup::Level::trial, am::backup::Level::content}) {
+    level->setCurrentIndex(level->findData(int(depth)));
+    QVERIFY(!next->isEnabled());
+    QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
+    auto* status = wizard->findChild<QLabel*>("restoreStatus");
+    QTRY_VERIFY2_WITH_TIMEOUT(next->isEnabled(), qPrintable(level->currentText() + status->text()), 90000);
+  }
+  source->setText(folder + "/missing");
+  QVERIFY(!next->isEnabled());
+  source->setText(folder);
+  QTRY_VERIFY2_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), qPrintable(source->text()), 90000);
+  QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
+  QTRY_VERIFY2_WITH_TIMEOUT(next->isEnabled(), qPrintable(wizard->findChild<QLabel*>("restoreStatus")->text()), 90000);
   accessible(level);
   auto* verify = wizard->findChild<QPushButton*>("verifyBackup");
-  QVERIFY(qAbs(verify->mapTo(wizard, verify->rect().center()).y() - level->mapTo(wizard, level->rect().center()).y()) <= 1);
+  QVERIFY(qAbs(verify->mapTo(wizard, verify->rect().center()).y() - next->mapTo(wizard, next->rect().center()).y()) <= 1);
   auto* header = wizard->findChild<QTreeWidget*>("restoreIssues")->header();
   QCOMPARE(header->sectionResizeMode(0), QHeaderView::Stretch);
   QCOMPARE(header->sectionResizeMode(1), QHeaderView::ResizeToContents);
@@ -134,7 +162,7 @@ void exerciseRestore() {
   QVERIFY(!pages->isEnabled() && target->isVisible());
   for (auto* label : wizard->findChildren<QLabel*>())
     QVERIFY2(!label->isVisible() || !label->text().contains("Damaged"), qPrintable(label->text()));
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 2, 30000);
   QVERIFY(!QFileInfo::exists(dest));
   QVERIFY(next->isDefault());
   for (auto* b : wizard->findChildren<QPushButton*>())
@@ -151,7 +179,7 @@ void exerciseRestore() {
   QCOMPARE(QApplication::clipboard()->text(), QDir::toNativeSeparators(leftover));
   captureBackup(window, *wizard, "restore-4-plan");
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 4, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
   QVERIFY(QFileInfo(leftover).isDir());
   captureBackup(window, *wizard, "restore-5-result");
   QDirIterator zips(lib + "/assets", {"*.zip"}, QDir::Files, QDirIterator::Subdirectories);
@@ -178,8 +206,8 @@ void exerciseRestore() {
   next = wizard->findChild<QPushButton*>("restoreNext");
   pages = wizard->findChild<QStackedWidget*>("restoreSteps");
   wizard->findChild<QLineEdit*>("restoreSource")->setText(folder);
-  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
-  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), 30000);
+  QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
   QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
   next->click();
   wizard->findChild<QRadioButton*>("restoreSelected")->click();
@@ -190,7 +218,7 @@ void exerciseRestore() {
   accessible(assets);
   captureBackup(window, *wizard, "restore-3-selected");
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 2, 30000);
   auto* plan = wizard->findChild<QTreeWidget*>("restorePlan");
   QVERIFY(!wizard->findChild<QWidget*>("restoreFolderNotice")->isVisible());
   QCOMPARE(plan->topLevelItem(0)->text(1), "Identical");
@@ -233,7 +261,7 @@ void exerciseRestore() {
   QTRY_VERIFY_WITH_TIMEOUT(!drafts->changeCount(ids[0]) && !drafts->saving(), 30000);
   const auto skipped = bytes(zip(dest, ids[2]));
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 4, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
   QCOMPARE(bytes(zip(dest, ids[0])), bytes(zip(lib, ids[0])));
   QCOMPARE(bytes(zip(dest, ids[2])), skipped);
   QDirIterator finalZips(dest + "/assets", {"*.zip"}, QDir::Files, QDirIterator::Subdirectories);
@@ -287,8 +315,8 @@ void exerciseBackupOutcomes() {
     auto* outcome = center->findChild<QLabel*>("backupOutcome");
     QVERIFY(outcome);
     QCOMPARE(outcome->text(), labels[i]);
-    QCOMPARE(tree->currentItem()->text(0), labels[i]);
-    QVERIFY(!tree->currentItem()->icon(0).isNull());
+    QCOMPARE(tree->currentItem()->text(1), labels[i]);
+    QVERIFY(!tree->currentItem()->icon(1).isNull());
     if (i == 1 || i == 2) {
       auto* losses = center->findChild<QListWidget*>("backupLosses");
       QVERIFY(losses && losses->count() == 1);
@@ -327,7 +355,7 @@ void exerciseBackupPause() {
   window.openLibrary(lib);
   QTRY_VERIFY_WITH_TIMEOUT(reached.available(), 30000);
   auto* dock = window.findChild<QTreeWidget*>("activeJobs");
-  QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Running", 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->itemWidget(dock->topLevelItem(0), 2), 30000);
   bool asked = false;
   QTimer::singleShot(0, &window, [&] {
     auto* box = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
@@ -357,6 +385,18 @@ void exerciseBackupPause() {
   QTest::keyClick(&window, Qt::Key_Q, Qt::ControlModifier);
   QVERIFY(window.isVisible());
   QVERIFY(asked);
+  QTimer wait;
+  QObject::connect(&wait, &QTimer::timeout, &window, [&] {
+    if (auto* dialog = window.findChild<JobWaitDialog*>(); dialog && dialog->isVisible()) {
+      wait.stop();
+      QTest::keyClick(dialog, Qt::Key_Escape);
+    } else if (auto* question = window.findChild<rules::Question*>("closeJobs"); question && question->isVisible()) {
+      QTest::mouseClick(question->alternative, Qt::LeftButton);
+    }
+  });
+  wait.start();
+  QVERIFY(!window.close());
+  QVERIFY(!wait.isActive());
   auto* center = window.findChild<JobCenter*>();
   center->openCenter();
   auto* pause = center->findChild<QPushButton*>("jobpause");
@@ -366,24 +406,25 @@ void exerciseBackupPause() {
     if (box) box->primary->click();
   };
   QTimer::singleShot(0, &window, yes);
-  pause->click();
+  QTest::mouseClick(pause, Qt::LeftButton);
   auto* clear = center->findChild<QPushButton*>("clearJobs");
   QTRY_VERIFY_WITH_TIMEOUT(clear->isEnabled(), 30000);  // The pause request reached the executor.
   release.release();
-  QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(0) == "Paused", 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(dock->topLevelItemCount() && dock->topLevelItem(0)->text(1) == "Paused", 30000);
   center->close();
   window.findChild<QAction*>("library.backup")->trigger();
   auto* dialog = window.findChild<QDialog*>("backupDialog");
   QVERIFY(dialog->findChild<QPushButton*>("resumeBackup")->isVisible());
   auto* cancel = dialog->findChild<QPushButton*>("cancelBackup");
   QVERIFY(cancel->isEnabled());
+  if (qEnvironmentVariableIsSet("AM_T146_SHOTS")) captureBackup(window, *dialog, "backup-held");
   QTimer::singleShot(0, &window, yes);
   cancel->click();
   QTRY_VERIFY_WITH_TIMEOUT(cancel->isHidden(), 30000);
   dialog->close();
   center->openCenter();
   auto* tree = center->findChild<QTreeWidget*>("jobTable");
-  QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(0) == "Cancelled", 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() && tree->topLevelItem(0)->text(1) == "Cancelled", 30000);
   QVERIFY(QDir(dest).entryList({"am-backup-*"}, QDir::Dirs).isEmpty());
 }
 
@@ -418,11 +459,12 @@ void exerciseBackupFailures() {
     auto* start = dialog->findChild<QPushButton*>("backupNow");
     QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30000);
     QCOMPARE(dialog->findChild<QLabel*>("backupSpace")->text().contains("Low space"), low);
+    if (low && qEnvironmentVariableIsSet("AM_T146_SHOTS")) captureBackup(window, *dialog, "backup-low");
     start->click();
     auto* tree = window.findChild<QTreeWidget*>("jobTable");
     const auto expected = low ? QString("Waiting for resources") : QString("Failed");
     QTRY_VERIFY_WITH_TIMEOUT(fault.load() && tree->topLevelItemCount() == (low ? 1 : 2) &&
-                              tree->currentItem() && tree->currentItem()->text(0) == expected, 30000);
+                              tree->currentItem() && tree->currentItem()->text(1) == expected, 30000);
     if (low) {
       // A space shortage waits for resources. Cancel before the executor's retry.
       auto* cancel = window.findChild<QPushButton*>("jobcancel");
@@ -431,8 +473,8 @@ void exerciseBackupFailures() {
         auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
         if (question) question->primary->click();
       });
-      cancel->click();
-      QTRY_VERIFY_WITH_TIMEOUT(tree->currentItem() && tree->currentItem()->text(0) == "Cancelled", 30000);
+      QTest::mouseClick(cancel, Qt::LeftButton);
+      QTRY_VERIFY_WITH_TIMEOUT(tree->currentItem() && tree->currentItem()->text(1) == "Cancelled", 30000);
     }
     QVERIFY(QDir(dest).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
   }
@@ -507,10 +549,10 @@ void exerciseRestoreSafety() {
   source->setText(folder);
   cancelRead(0);
   QTest::keyClick(source, Qt::Key_Return);
-  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), 30000);
   interruptRead = true;
-  next->click();
-  cancelRead(1);
+  QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
+  cancelRead(0);
   wizard->findChild<QPushButton*>("verifyBackup")->click();
   QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
   QCOMPARE(wizard->findChild<QTreeWidget*>("restoreIssues")->topLevelItemCount(), 1);
@@ -518,9 +560,9 @@ void exerciseRestoreSafety() {
   wizard->findChild<QLineEdit*>("restoreDestination")->setText(target);
   interruptRead = true;
   next->click();
-  cancelRead(2);
+  cancelRead(1);
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 2, 30000);
   auto* partial = wizard->findChild<QCheckBox*>("allowPartial");
   auto* foreign = wizard->findChild<QCheckBox*>("confirmForeign");
   QVERIFY(foreign->isHidden() && partial->isVisible() && !next->isEnabled());
@@ -531,14 +573,14 @@ void exerciseRestoreSafety() {
   QCOMPARE(assets->topLevelItemCount(), 1);
   assets->topLevelItem(0)->setCheckState(0, Qt::Checked);
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 2, 30000);
   QVERIFY(foreign->isVisible() && partial->isHidden() && !next->isEnabled());
   foreign->click();
   QVERIFY(next->isEnabled());
   back->click();
   wizard->findChild<QRadioButton*>("restoreNew")->click();
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 2, 30000);
   QVERIFY(foreign->isHidden() && !next->isEnabled());
   partial->click();
   QVERIFY(next->isEnabled());
@@ -570,8 +612,8 @@ void exerciseRestoreSafety() {
   wizard = window.findChild<RestoreDialog*>();
   next = wizard->findChild<QPushButton*>("restoreNext");
   wizard->findChild<QLineEdit*>("restoreSource")->setText(folder);
-  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
-  next->click();
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), 30000);
+  QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
   auto* issues = wizard->findChild<QTreeWidget*>("restoreIssues");
   QTRY_COMPARE_WITH_TIMEOUT(issues->topLevelItemCount(), 2, 30000);
   QVERIFY(!next->isEnabled());
@@ -597,15 +639,15 @@ void exerciseRestoreEmpty() {
   auto* next = wizard->findChild<QPushButton*>("restoreNext");
   auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
   wizard->findChild<QLineEdit*>("restoreSource")->setText(QString::fromStdString(copy->value.at("path").get<std::string>()));
-  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
-  next->click();
-  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 1 && next->isEnabled(), 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), 30000);
+  QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
+  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 0 && next->isEnabled(), 30000);
   next->click();
   wizard->findChild<QLineEdit*>("restoreDestination")->setText(target);
   next->click();
-  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 3 && next->isEnabled(), 30000);
+  QTRY_VERIFY_WITH_TIMEOUT(pages->currentIndex() == 2 && next->isEnabled(), 30000);
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 4, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
   QVERIFY(QFileInfo::exists(target + "/.am/userdata.sqlite"));
   const auto folder = QString::fromStdString(copy->value.at("path").get<std::string>());
   QVERIFY(wizard->findChild<QLabel*>("restoreInfo")->text().contains("Unnamed library"));
@@ -621,9 +663,9 @@ void exerciseRestoreEmpty() {
     auto* advance = wizard->findChild<QPushButton*>("restoreNext");
     wizard->findChild<QLineEdit*>("restoreSource")->setText(folder);
     if (QString(file).contains("toml")) {
-      QTRY_VERIFY_WITH_TIMEOUT(advance->isEnabled(), 30000);
+      QTRY_VERIFY_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), 30000);
       QVERIFY(wizard->findChild<QLabel*>("restoreInfo")->text().contains("Library name unavailable"));
-      advance->click();
+      QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
       QTRY_VERIFY_WITH_TIMEOUT(advance->isEnabled(), 30000);
       QVERIFY(!wizard->findChild<QRadioButton*>("restoreNew")->isEnabled());
     } else {
@@ -681,8 +723,8 @@ void exerciseRestoreLosses() {
   auto* pages = wizard->findChild<QStackedWidget*>("restoreSteps");
   auto* status = wizard->findChild<QLabel*>("restoreStatus");
   wizard->findChild<QLineEdit*>("restoreSource")->setText(folder);
-  QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
-  QTest::keyClick(next, Qt::Key_Space);
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->findChild<QPushButton*>("verifyBackup")->isEnabled(), 30000);
+  QTest::keyClick(wizard->findChild<QPushButton*>("verifyBackup"), Qt::Key_Space);
   QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
   QCOMPARE(status->text(), "3 of 6 assets can be restored");
   auto* issues = wizard->findChild<QTreeWidget*>("restoreIssues");
@@ -692,6 +734,8 @@ void exerciseRestoreLosses() {
   accessible(issues);
   captureBackup(window, *wizard, "losses-1-check");
   next->click();
+  QTest::keyClick(wizard->findChild<QPushButton*>("showDamaged"), Qt::Key_Space);
+  QVERIFY(wizard->findChild<QTreeWidget*>("restoreDamage")->isVisible());
   wizard->findChild<QRadioButton*>("restoreSelected")->click();
   auto* all = wizard->findChild<QPushButton*>("restoreSelectAll");
   accessible(all);
@@ -708,7 +752,7 @@ void exerciseRestoreLosses() {
   wizard->findChild<QRadioButton*>("restoreNew")->click();
   wizard->findChild<QLineEdit*>("restoreDestination")->setText(target);
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 2, 30000);
   auto* skip = wizard->findChild<QCheckBox*>("skipDamaged");
   auto* without = wizard->findChild<QCheckBox*>("withoutUserdata");
   accessible(skip);
@@ -725,14 +769,15 @@ void exerciseRestoreLosses() {
     auto* back = wizard->findChild<QPushButton*>("restoreBack");
     back->click();
     back->click();
-    QCOMPARE(pages->currentIndex(), 1);
-    wizard->findChild<QComboBox*>("restoreLevel")->setCurrentIndex(depth);
+    QCOMPARE(pages->currentIndex(), 0);
+    auto* level = wizard->findChild<QComboBox*>("restoreLevel");
+    level->setCurrentIndex(level->findData(depth));
     wizard->findChild<QPushButton*>("verifyBackup")->click();
     QTRY_VERIFY_WITH_TIMEOUT(next->isEnabled(), 30000);
     if (!depth) QCOMPARE(status->text(), "4 of 6 assets can be restored");
     next->click();
     next->click();
-    QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 2, 30000);
     auto* plan = wizard->findChild<QTreeWidget*>("restorePlan");
     QCOMPARE(plan->topLevelItem(2)->text(1), "SHA-256 mismatch");
     QVERIFY(!skip->isChecked() && !without->isChecked() && !next->isEnabled());
@@ -748,7 +793,7 @@ void exerciseRestoreLosses() {
   QVERIFY(!next->isEnabled());
   skip->click();
   next->click();
-  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 4, 30000);
+  QTRY_COMPARE_WITH_TIMEOUT(pages->currentIndex(), 3, 30000);
   QVERIFY(wizard->findChild<QLabel*>("restoreReceipt")->text().startsWith("Restore incomplete"));
   auto* copy = wizard->findChild<QPushButton*>("copyRestoreLosses");
   accessible(copy);

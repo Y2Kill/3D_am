@@ -633,6 +633,11 @@ void WindowOwner::stop() noexcept {
   impl_->closing.request_stop();
   impl_->changed.notify_all();
 }
+bool WindowOwner::idle() const {
+  const auto& p = *impl_;
+  std::unique_lock lock(impl_->mutex, std::try_to_lock);
+  return lock.owns_lock() && !p.users && !p.isolated && !p.barriers;
+}
 void WindowOwner::wait() {
   auto& p = *impl_;
   std::unique_lock lock(p.mutex);

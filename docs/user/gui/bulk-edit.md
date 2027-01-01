@@ -58,6 +58,6 @@ You can keep browsing and editing while the job runs. Drafts for other Assets ar
 
 **Cancel** stops the job and keeps completed changes. The result counts distinct Assets, even for multiple suggestions. Check partial changes, individual reasons and any remaining work. Choose **Select These** to select unsuccessful or unprocessed Assets in the catalog. This clears search filters and opens the relevant Library or Trash view.
 
-When closing during an edit, choose **Pause and Continue Next Time**, **Wait and Close** or **Stay**. See [Close and continue](jobs.md#close-and-continue).
+When closing during an edit, choose **Pause and Close**, **Wait and Close** or **Stay**. See [Close and continue](jobs.md#close-and-continue).
 
 See also [Trash](trash.md) and [Write or discard](details.md#write-or-discard).
