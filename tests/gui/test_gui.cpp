@@ -13976,10 +13976,11 @@ private slots:
     // The view receives synthetic snapshots below. Hold real polling
     // until those checks have finished, including on a slow renderer.
     QSemaphore polls;
-    std::atomic_bool initial = true;
+    std::atomic_bool initial = true, held = false;
     auto options = startup(dir.path());
     options.beforeInspect = [&] {
       if (initial.exchange(false)) return;
+      held = true;
       polls.acquire();
       polls.release();
     };
@@ -13989,6 +13990,11 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     window.openLibrary(lib);
     QTRY_VERIFY_WITH_TIMEOUT(window.hasLibrary(), waitMs);
+    // The library worker runs one task at a time, and the job subscription is queued
+    // before the first poll. Once that poll is held, the initial subscription snapshot
+    // has been posted: deliver it now, or it would rebuild the synthetic rows later.
+    QTRY_VERIFY_WITH_TIMEOUT(held, waitMs);
+    QApplication::processEvents();
     action(window, "view.pending")->trigger();
     action(window, "library.jobs")->trigger();
     auto* center = window.findChild<JobCenter*>();
