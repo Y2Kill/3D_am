@@ -9,6 +9,7 @@ class QCheckBox;
 class QVBoxLayout;
 class QLabel;
 class QTreeWidget;
+class QTreeWidgetItem;
 class QTableWidget;
 class QPushButton;
 class MainWindow;
@@ -46,6 +47,8 @@ class Types final : public QDialog {
   Types(QWidget*, const app::Applications&, const std::string&);
   void apply(app::Applications&, const std::string&);
  private:
+  bool eventFilter(QObject*, QEvent*) override;
+  std::function<void(QTreeWidgetItem*)> replace;
   QTreeWidget* list;
 };
 

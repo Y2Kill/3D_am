@@ -36,12 +36,8 @@
         <translation>Restart the program to apply</translation>
     </message>
     <message>
-        <source>Navigation extends to bottom</source>
-        <translation>Navigation extends to bottom</translation>
-    </message>
-    <message>
-        <source>Side panels extend to bottom</source>
-        <translation>Side panels extend to bottom</translation>
+        <source>A new language is used after you restart the program.</source>
+        <translation>A new language is used after you restart the program.</translation>
     </message>
     <message>
         <source>Colors and language</source>
@@ -54,6 +50,18 @@
     <message>
         <source>Hints</source>
         <translation>Hints</translation>
+    </message>
+    <message>
+        <source>Navigation</source>
+        <translation>Navigation</translation>
+    </message>
+    <message>
+        <source>Side panels</source>
+        <translation>Side panels</translation>
+    </message>
+    <message>
+        <source>Use the full height for</source>
+        <translation>Use the full height for</translation>
     </message>
 </context>
 <context>
@@ -1018,10 +1026,6 @@ Status: %6</translation>
         <translation>Catalog</translation>
     </message>
     <message>
-        <source>Thumbnail sizes</source>
-        <translation>Thumbnail sizes</translation>
-    </message>
-    <message>
         <source>&amp;Small</source>
         <translation>&amp;Small</translation>
     </message>
@@ -1034,20 +1038,8 @@ Status: %6</translation>
         <translation>&amp;Large</translation>
     </message>
     <message>
-        <source> px</source>
-        <translation> px</translation>
-    </message>
-    <message>
         <source>Use increasing sizes.</source>
         <translation>Use increasing sizes.</translation>
-    </message>
-    <message>
-        <source>Restore defaults</source>
-        <translation>Restore defaults</translation>
-    </message>
-    <message>
-        <source>Card fields</source>
-        <translation>Card fields</translation>
     </message>
     <message>
         <source>Title</source>
@@ -1066,10 +1058,6 @@ Status: %6</translation>
         <translation>Size</translation>
     </message>
     <message>
-        <source>Card tooltips</source>
-        <translation>Card tooltips</translation>
-    </message>
-    <message>
         <source>Enable Show tooltips in Appearance to use card tooltips.</source>
         <translation>Enable Show tooltips in Appearance to use card tooltips.</translation>
     </message>
@@ -1082,24 +1070,52 @@ Status: %6</translation>
         <translation>%1 (%2 px)</translation>
     </message>
     <message>
-        <source>Table row &amp;height</source>
-        <translation>Table row &amp;height</translation>
-    </message>
-    <message>
-        <source>Card preview</source>
-        <translation>Card preview</translation>
-    </message>
-    <message>
-        <source>Table row heights</source>
-        <translation>Table row heights</translation>
-    </message>
-    <message>
         <source>Use increasing heights from %1 to %2 px.</source>
         <translation>Use increasing heights from %1 to %2 px.</translation>
     </message>
     <message>
         <source>%1 px</source>
         <translation>%1 px</translation>
+    </message>
+    <message>
+        <source>Cards</source>
+        <translation>Cards</translation>
+    </message>
+    <message>
+        <source>Small, medium, large</source>
+        <translation>Small, medium, large</translation>
+    </message>
+    <message>
+        <source>Card size: %1</source>
+        <translation>Card size: %1</translation>
+    </message>
+    <message>
+        <source>px</source>
+        <translation>px</translation>
+    </message>
+    <message>
+        <source>Tooltips</source>
+        <translation>Tooltips</translation>
+    </message>
+    <message>
+        <source>Table rows</source>
+        <translation>Table rows</translation>
+    </message>
+    <message>
+        <source>Row height: %1</source>
+        <translation>Row height: %1</translation>
+    </message>
+    <message>
+        <source>Use now</source>
+        <translation>Use now</translation>
+    </message>
+    <message>
+        <source>Restore Default Sizes</source>
+        <translation>Restore Default Sizes</translation>
+    </message>
+    <message>
+        <source>Restore the default card sizes and table row heights.</source>
+        <translation>Restore the default card sizes and table row heights.</translation>
     </message>
 </context>
 <context>
@@ -1358,6 +1374,10 @@ Status: %6</translation>
     <message>
         <source>Clear search</source>
         <translation>Clear search</translation>
+    </message>
+    <message>
+        <source>Contents</source>
+        <translation>Contents</translation>
     </message>
 </context>
 <context>
@@ -3325,10 +3345,6 @@ Ended %1</translation>
         <translation>Shortcut</translation>
     </message>
     <message>
-        <source>Source</source>
-        <translation>Source</translation>
-    </message>
-    <message>
         <source>Status</source>
         <translation>Status</translation>
     </message>
@@ -3345,20 +3361,28 @@ Ended %1</translation>
         <translation>Keyboard shortcuts are read-only.</translation>
     </message>
     <message>
-        <source>User</source>
-        <translation>User</translation>
+        <source>Find a command or shortcut</source>
+        <translation>Find a command or shortcut</translation>
     </message>
     <message>
-        <source>Default</source>
-        <translation>Default</translation>
+        <source>No matching commands</source>
+        <translation>No matching commands</translation>
     </message>
     <message>
-        <source>Conflict: %1</source>
-        <translation>Conflict: %1</translation>
+        <source>Changed</source>
+        <translation>Changed</translation>
     </message>
     <message>
-        <source>Keyboard shortcuts</source>
-        <translation>Keyboard shortcuts</translation>
+        <source>%1 and %2 more</source>
+        <translation>%1 and %2 more</translation>
+    </message>
+    <message>
+        <source>Not active. Used by %1</source>
+        <translation>Not active. Used by %1</translation>
+    </message>
+    <message>
+        <source>Also used by %1</source>
+        <translation>Also used by %1</translation>
     </message>
 </context>
 <context>
@@ -3377,28 +3401,6 @@ Ended %1</translation>
     <message>
         <source>About</source>
         <translation>About</translation>
-    </message>
-    <message>
-        <source>AM Asset Catalog %1
-Qt %2
-
-GNU GPL version 3 only (GPL-3.0-only)
-This program comes without warranty.
-
-Settings: %3
-Source: %4</source>
-        <translation>AM Asset Catalog %1
-Qt %2
-
-GNU GPL version 3 only (GPL-3.0-only)
-This program comes without warranty.
-
-Settings: %3
-Source: %4</translation>
-    </message>
-    <message>
-        <source>Third-party licenses</source>
-        <translation>Third-party licenses</translation>
     </message>
     <message>
         <source>Third-party notices are unavailable in this build.</source>
@@ -3497,20 +3499,12 @@ Actual:
         <translation>Background</translation>
     </message>
     <message>
-        <source>Fit by default</source>
-        <translation>Fit by default</translation>
-    </message>
-    <message>
         <source>General</source>
         <translation>General</translation>
     </message>
     <message>
         <source>Write diagnostic log</source>
         <translation>Write diagnostic log</translation>
-    </message>
-    <message>
-        <source>Detailed log (debug)</source>
-        <translation>Detailed log (debug)</translation>
     </message>
     <message>
         <source>Startup options override the corresponding log settings.</source>
@@ -3535,10 +3529,6 @@ Actual:
     <message>
         <source> days</source>
         <translation> days</translation>
-    </message>
-    <message>
-        <source>Keep all</source>
-        <translation>Keep all</translation>
     </message>
     <message>
         <source>Asset catalog</source>
@@ -3789,14 +3779,6 @@ Actual:
         <translation>Export Diagnostics</translation>
     </message>
     <message>
-        <source>Full path to a new ZIP file</source>
-        <translation>Full path to a new ZIP file</translation>
-    </message>
-    <message>
-        <source>Browse…</source>
-        <translation>Browse…</translation>
-    </message>
-    <message>
         <source>ZIP files (*.zip)</source>
         <translation>ZIP files (*.zip)</translation>
     </message>
@@ -3961,22 +3943,6 @@ Actual:
         <translation>Library Properties</translation>
     </message>
     <message>
-        <source>Reading…</source>
-        <translation>Reading…</translation>
-    </message>
-    <message>
-        <source>Assets: %1
-Size on disk: %2
-Versions: library %3, catalog %4, user data %5, jobs %6
-Drive: %7
-Access: %8</source>
-        <translation>Assets: %1
-Size on disk: %2
-Versions: library %3, catalog %4, user data %5, jobs %6
-Drive: %7
-Access: %8</translation>
-    </message>
-    <message>
         <source>Unknown</source>
         <translation>Unknown</translation>
     </message>
@@ -4077,10 +4043,6 @@ Access: %8</translation>
         <translation>%1 hosts</translation>
     </message>
     <message>
-        <source>Review what will be saved. IDs, times and system details remain. Anyone can see attachments to a public issue. Nothing is sent automatically.</source>
-        <translation>Review what will be saved. IDs, times and system details remain. Anyone can see attachments to a public issue. Nothing is sent automatically.</translation>
-    </message>
-    <message>
         <source>None</source>
         <translation>None</translation>
     </message>
@@ -4095,10 +4057,6 @@ Access: %8</translation>
     <message>
         <source>All</source>
         <translation>All</translation>
-    </message>
-    <message>
-        <source>Program logs</source>
-        <translation>Program logs</translation>
     </message>
     <message>
         <source>Library summary and recent operations</source>
@@ -4185,10 +4143,6 @@ Access: %8</translation>
         <translation>Keep finished jobs</translation>
     </message>
     <message>
-        <source>Set to zero to keep all jobs. Imports and errors are always kept.</source>
-        <translation>Set to zero to keep all jobs. Imports and errors are always kept.</translation>
-    </message>
-    <message>
         <source>Diagnostic log</source>
         <translation>Diagnostic log</translation>
     </message>
@@ -4215,10 +4169,6 @@ Access: %8</translation>
     <message>
         <source>Save</source>
         <translation>Save</translation>
-    </message>
-    <message>
-        <source>Startup and order</source>
-        <translation>Startup and order</translation>
     </message>
     <message>
         <source>Disconnect library “%1”?</source>
@@ -4303,6 +4253,144 @@ Access: %8</translation>
     <message>
         <source>Closing when jobs finish</source>
         <translation>Closing when jobs finish</translation>
+    </message>
+    <message>
+        <source>AM Asset Catalog
+%1
+
+GNU GPL version 3 only (GPL-3.0-only). This program comes without warranty.
+Qt %2
+Settings: %3</source>
+        <translation>AM Asset Catalog
+%1
+
+GNU GPL version 3 only (GPL-3.0-only). This program comes without warranty.
+Qt %2
+Settings: %3</translation>
+    </message>
+    <message>
+        <source>Source: %1</source>
+        <translation>Source: %1</translation>
+    </message>
+    <message>
+        <source>Third-Party Licenses</source>
+        <translation>Third-Party Licenses</translation>
+    </message>
+    <message>
+        <source>AM Asset Catalog %1
+Qt %2
+OS: %3</source>
+        <translation>AM Asset Catalog %1
+Qt %2
+OS: %3</translation>
+    </message>
+    <message>
+        <source>Imports and failed jobs are never removed automatically.</source>
+        <translation>Imports and failed jobs are never removed automatically.</translation>
+    </message>
+    <message>
+        <source>Fit images to the panel</source>
+        <translation>Fit images to the panel</translation>
+    </message>
+    <message>
+        <source>No messages in this session.</source>
+        <translation>No messages in this session.</translation>
+    </message>
+    <message>
+        <source>Logs from</source>
+        <translation>Logs from</translation>
+    </message>
+    <message>
+        <source>Include details for troubleshooting</source>
+        <translation>Include details for troubleshooting</translation>
+    </message>
+    <message>
+        <source>Disconnect…</source>
+        <translation>Disconnect…</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Assets</source>
+        <translation>Assets</translation>
+    </message>
+    <message>
+        <source>Size on disk</source>
+        <translation>Size on disk</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>Calculating…</translation>
+    </message>
+    <message>
+        <source>Drive</source>
+        <translation>Drive</translation>
+    </message>
+    <message>
+        <source>Access</source>
+        <translation>Access</translation>
+    </message>
+    <message>
+        <source>Versions</source>
+        <translation>Versions</translation>
+    </message>
+    <message>
+        <source>Copy details without the library name or folder.</source>
+        <translation>Copy details without the library name or folder.</translation>
+    </message>
+    <message>
+        <source>Remote</source>
+        <translation>Remote</translation>
+    </message>
+    <message>
+        <source>Local</source>
+        <translation>Local</translation>
+    </message>
+    <message>
+        <source>library %1, catalog %2, user data %3, jobs %4</source>
+        <translation>library %1, catalog %2, user data %3, jobs %4</translation>
+    </message>
+    <message>
+        <source>Check the files before you share them.</source>
+        <translation>Check the files before you share them.</translation>
+    </message>
+    <message>
+        <source>IDs, times and system details remain. Anyone can see attachments to a public issue. Nothing is sent automatically.</source>
+        <translation>IDs, times and system details remain. Anyone can see attachments to a public issue. Nothing is sent automatically.</translation>
+    </message>
+    <message>
+        <source>Save ZIP…</source>
+        <translation>Save ZIP…</translation>
+    </message>
+    <message>
+        <source>Save ZIP</source>
+        <translation>Save ZIP</translation>
+    </message>
+    <message>
+        <source>Choose a local ZIP file.</source>
+        <translation>Choose a local ZIP file.</translation>
+    </message>
+    <message>
+        <source>Choose a regular local ZIP outside libraries and log folders.</source>
+        <translation>Choose a regular local ZIP outside libraries and log folders.</translation>
+    </message>
+    <message>
+        <source>The destination changed. Choose the ZIP again.</source>
+        <translation>The destination changed. Choose the ZIP again.</translation>
+    </message>
+    <message>
+        <source>For</source>
+        <translation>For</translation>
+    </message>
+    <message>
+        <source>Always</source>
+        <translation>Always</translation>
+    </message>
+    <message>
+        <source> day</source>
+        <translation> day</translation>
     </message>
 </context>
 <context>
@@ -11727,14 +11815,6 @@ Created %1</translation>
         <translation>Application</translation>
     </message>
     <message>
-        <source>File types</source>
-        <translation>File types</translation>
-    </message>
-    <message>
-        <source>Location</source>
-        <translation>Location</translation>
-    </message>
-    <message>
         <source>Find Installed…</source>
         <translation>Find Installed…</translation>
     </message>
@@ -11771,18 +11851,6 @@ Created %1</translation>
         <translation>Working copy folder unavailable.</translation>
     </message>
     <message>
-        <source>%1 (main)</source>
-        <translation>%1 (main)</translation>
-    </message>
-    <message>
-        <source>Not found. Find again…</source>
-        <translation>Not found. Find again…</translation>
-    </message>
-    <message>
-        <source>Programs and file types</source>
-        <translation>Programs and file types</translation>
-    </message>
-    <message>
         <source>No applications yet. Choose Add Application…</source>
         <translation>No applications yet. Choose Add Application…</translation>
     </message>
@@ -11791,8 +11859,20 @@ Created %1</translation>
         <translation>No applications yet. Choose Find Installed… or Add Application…</translation>
     </message>
     <message>
-        <source>Working copies</source>
-        <translation>Working copies</translation>
+        <source>Opens</source>
+        <translation>Opens</translation>
+    </message>
+    <message>
+        <source>Files opened in other applications</source>
+        <translation>Files opened in other applications</translation>
+    </message>
+    <message>
+        <source>%1 (not found)</source>
+        <translation>%1 (not found)</translation>
+    </message>
+    <message>
+        <source>Find Again…</source>
+        <translation>Find Again…</translation>
     </message>
 </context>
 <context>
@@ -11857,20 +11937,44 @@ Created %1</translation>
         <translation>File Types</translation>
     </message>
     <message>
-        <source>File type</source>
-        <translation>File type</translation>
-    </message>
-    <message>
-        <source>Main</source>
-        <translation>Main</translation>
-    </message>
-    <message>
         <source>Other extension</source>
         <translation>Other extension</translation>
     </message>
     <message>
         <source>Add</source>
         <translation>Add</translation>
+    </message>
+    <message>
+        <source>File Types: %1</source>
+        <translation>File Types: %1</translation>
+    </message>
+    <message>
+        <source>Can open</source>
+        <translation>Can open</translation>
+    </message>
+    <message>
+        <source>Use first</source>
+        <translation>Use first</translation>
+    </message>
+    <message>
+        <source>Use first for %1: %2</source>
+        <translation>Use first for %1: %2</translation>
+    </message>
+    <message>
+        <source>Change First Application</source>
+        <translation>Change First Application</translation>
+    </message>
+    <message>
+        <source>Use %1 first for %2 instead of %3?</source>
+        <translation>Use %1 first for %2 instead of %3?</translation>
+    </message>
+    <message>
+        <source>%1 will still be able to open these files.</source>
+        <translation>%1 will still be able to open these files.</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>Replace</translation>
     </message>
 </context>
 <context>
@@ -12060,10 +12164,6 @@ Created %1</translation>
         <translation>Working copies</translation>
     </message>
     <message>
-        <source>Temporary copies: %1. Changed copies: %2. Unverified: %3.</source>
-        <translation>Temporary copies: %1. Changed copies: %2. Unverified: %3.</translation>
-    </message>
-    <message>
         <source>Return status unknown</source>
         <translation>Return status unknown</translation>
     </message>
@@ -12130,6 +12230,30 @@ Created %1</translation>
     <message>
         <source>Details</source>
         <translation>Details</translation>
+    </message>
+    <message>
+        <source>No temporary copies.</source>
+        <translation>No temporary copies.</translation>
+    </message>
+    <message>
+        <source>1 temporary copy, %1.</source>
+        <translation>1 temporary copy, %1.</translation>
+    </message>
+    <message>
+        <source>%1 temporary copies, %2.</source>
+        <translation>%1 temporary copies, %2.</translation>
+    </message>
+    <message>
+        <source>1 has changes.</source>
+        <translation>1 has changes.</translation>
+    </message>
+    <message>
+        <source>%1 have changes.</source>
+        <translation>%1 have changes.</translation>
+    </message>
+    <message>
+        <source>Unverified folders: %1.</source>
+        <translation>Unverified folders: %1.</translation>
     </message>
 </context>
 <context>

@@ -14,7 +14,7 @@ Use **Rename…** on the current library to change the displayed name. A matchin
 
 ## Library properties
 
-Choose **Library → Properties** for the current library, or **Properties** on a connected library. Check the path, indexed asset count, size on disk, versions, file system and write access. Calculating the size can take time.
+Choose **Library → Properties** for the current library, or **Properties** on a connected library. Check the path, indexed asset count, size on disk, versions, file system and write access. Choose **Show in Folder** to open the folder. You can close Properties while the size is being calculated. **Copy** includes the available details but leaves out the library name and path. If the library is unavailable, check the reason shown under **Access**.
 
 ## Search across libraries
 

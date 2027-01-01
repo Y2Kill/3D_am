@@ -1,4 +1,6 @@
 #include "window.hpp"
+#include "window_rules.hpp"
+#include "asset_model.hpp"
 #include "separate_window.hpp"
 #include "translations.hpp"
 #include "am/application/logging.hpp"
@@ -18,6 +20,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStyle>
 #include <QStyledItemDelegate>
 #include <QToolTip>
 #include <QApplication>
@@ -68,16 +71,55 @@ void MainWindow::logLibraryClose() {
          {{"library_id", libraryId.toStdString()}, {"assets", libraryAssets}});
 }
 
+namespace {
+class MessageColumns final : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+    QStyleOptionViewItem cell(option);
+    initStyleOption(&cell, index);
+    const auto text = cell.text;
+    const auto level = text.section("  ", 1, 1);
+    cell.text.clear();
+    auto* style = cell.widget->style();
+    style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
+    const auto icon = level == "warning" ? QStyle::SP_MessageBoxWarning :
+        level == "error" || level == "critical" ? QStyle::SP_MessageBoxCritical : QStyle::SP_MessageBoxInformation;
+    auto rect = option.rect.adjusted(4, 0, -4, 0);
+    const auto time = text.section("  ", 0, 0);
+    const int side = option.fontMetrics.height();
+    painter->save();
+    painter->setPen(cell.palette.color(cell.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text));
+    painter->drawText(rect, Qt::AlignVCenter, time);
+    rect.setLeft(rect.left() + option.fontMetrics.horizontalAdvance("88:88:88") + rules::gap);
+    style->standardIcon(icon).paint(painter, QRect(rect.left(), rect.top(), side, rect.height()));
+    rect.setLeft(rect.left() + side + rules::gap);
+    painter->drawText(rect, Qt::AlignVCenter, option.fontMetrics.elidedText(
+        text.section("  ", 2).replace('\n', ' '), Qt::ElideRight, rect.width()));
+    painter->restore();
+  }
+};
+}  // namespace
+
 void MainWindow::recordMessage(const QString& text, Level level, const std::string& id) {
   if (text.isEmpty()) return;
   const auto label = QString::fromStdString(std::string(am::log::level_name(level)));
   const auto line = QTime::currentTime().toString("HH:mm:ss") + "  " + label + "  " + text;
-  messages.append(line);
-  if (messages.size() > 500) messages.removeFirst();
+  messages.prepend(line);
+  if (messages.size() > 500) messages.removeLast();
   if (historyList) {
-    historyList->addItem(line);
-    if (historyList->count() > 500) delete historyList->takeItem(0);
-    if (historyDialog->isVisible() && !historyScroll.isActive()) historyScroll.start(0);
+    auto* bar = historyList->verticalScrollBar();
+    auto* anchor = bar->value() ? historyList->itemAt(2, 2) : nullptr;
+    historyList->insertItem(0, line);
+    historyList->item(0)->setToolTip(line);
+    if (historyList->count() > 500) {
+      if (anchor == historyList->item(500)) anchor = historyList->item(499);
+      delete historyList->takeItem(500);
+    }
+    historyList->findChild<QLabel*>("emptyHistory")->hide();
+    historyDialog->findChild<QPushButton*>("copyMessages")->setEnabled(true);
+    if (anchor) historyList->scrollToItem(anchor, QAbstractItemView::PositionAtTop);
+    else historyList->scrollToTop();
   }
   // Hide the entire translated value on export. Name redaction keeps a suffix
   // after the last dot, which is unsafe for free-form text.
@@ -101,13 +143,21 @@ void MainWindow::showHistory() {
     historyList = new QListWidget;
     historyList->setAccessibleName(historyDialog->windowTitle());
     historyList->addItems(messages);
-    historyScroll.setSingleShot(true);
-    connect(&historyScroll, &QTimer::timeout, historyList, &QListWidget::scrollToBottom);
+    for (int i = 0; i < historyList->count(); ++i) historyList->item(i)->setToolTip(messages[i]);
+    historyList->setMinimumWidth(rules::questionWidth - 2 * rules::margin);
+    historyList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    historyList->setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
+    historyList->setItemDelegate(new MessageColumns(historyList));
+    auto* empty = rules::emptyHint(historyList->viewport(), tr("No messages in this session."));
+    empty->setObjectName("emptyHistory");
+    empty->setVisible(messages.isEmpty());
     historyList->setSelectionMode(QAbstractItemView::ExtendedSelection);
     layout->addWidget(historyList);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     auto* copy = buttons->addButton(tr("Copy"), QDialogButtonBox::ActionRole);
     copy->setObjectName("copyMessages");
+    copy->setEnabled(!messages.isEmpty());
+    rules::applySpacing(layout);
     connect(copy, &QPushButton::clicked, this, [this] {
       QStringList selection;
       for (int i = 0; i < historyList->count(); ++i)
@@ -118,7 +168,7 @@ void MainWindow::showHistory() {
     layout->addWidget(buttons);
   }
   bringForward(historyDialog);
-  historyList->scrollToBottom();
+  historyList->scrollToTop();
 }
 
 namespace {
@@ -263,14 +313,13 @@ void MainWindow::exportDiagnostics() {
     layout->addWidget(label);
     return label;
   };
-  note(tr("Review what will be saved. IDs, times and system details remain. "
-          "Anyone can see attachments to a public issue. Nothing is sent automatically."));
+  rules::applySpacing(layout);
   auto* choices = new QHBoxLayout;
   auto* period = new PeriodBox;
   period->setObjectName("diagnosticPeriod");
   period->addItems({tr("None"), tr("Last 24 hours"), tr("Last 7 days"), tr("All")});
   period->setCurrentIndex(2);
-  auto* caption = new QLabel(tr("Program logs"));
+  auto* caption = new QLabel(tr("Logs from"));
   caption->setBuddy(period);
   period->setAccessibleName(caption->text());
   auto* library = new QCheckBox(tr("Library summary and recent operations"));
@@ -279,10 +328,12 @@ void MainWindow::exportDiagnostics() {
   library->setEnabled(hasLibrary());
   auto* refresh = new QPushButton(tr("Refresh"));
   refresh->setObjectName("diagnosticRefresh");
-  for (QWidget* item : std::initializer_list<QWidget*>{caption, period, library, refresh}) choices->addWidget(item);
+  choices->addWidget(caption);
+  choices->addWidget(period);
+  choices->addWidget(library);
   choices->addStretch();
+  choices->addWidget(refresh);
   layout->addLayout(choices);
-  auto* hint = note({});
   auto* status = note({});
   status->setObjectName("diagnosticResult");
   status->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -290,7 +341,8 @@ void MainWindow::exportDiagnostics() {
   auto* files = new QListWidget;
   files->setObjectName("diagnosticFiles");
   files->setAccessibleName(tr("Files in the ZIP"));
-  files->setTextElideMode(Qt::ElideNone);
+  files->setTextElideMode(Qt::ElideMiddle);
+  files->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   split->addWidget(files);
   auto* pane = new QWidget;
   auto* right = new QVBoxLayout(pane);
@@ -330,28 +382,23 @@ void MainWindow::exportDiagnostics() {
   split->setChildrenCollapsible(false);
   split->setSizes({310, 560});
   layout->addWidget(split, 1);
+  auto* review = note(tr("Check the files before you share them."));
+  auto heading = review->font();
+  heading.setBold(true);
+  review->setFont(heading);
   auto* counts = note({});
   counts->setObjectName("diagnosticCounts");
-  auto* row = new QHBoxLayout;
-  auto* path = new QLineEdit;
-  path->setObjectName("diagnosticPath");
-  path->setPlaceholderText(tr("Full path to a new ZIP file"));
-  path->setAccessibleName(path->placeholderText());
-  row->addWidget(path);
-  auto* browse = new QPushButton(tr("Browse…"));
-  row->addWidget(browse);
-  layout->addLayout(row);
-  connect(browse, &QPushButton::clicked, dialog, [dialog, path] {
-    const auto file = QFileDialog::getSaveFileName(dialog, tr("Export Diagnostics"), path->text(),
-                                                    tr("ZIP files (*.zip)"), nullptr, QFileDialog::DontConfirmOverwrite);
-    if (!file.isEmpty()) path->setText(file.endsWith(".zip", Qt::CaseInsensitive) ? file : file + ".zip");
-  });
+  auto* hint = note({});
+  note(tr("IDs, times and system details remain. Anyone can see attachments to a public issue. "
+          "Nothing is sent automatically."));
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Close);
   auto* saveButton = buttons->button(QDialogButtonBox::Save);
+  saveButton->setText(tr("Save ZIP…"));
   auto* folder = buttons->addButton(tr("Open Folder"), QDialogButtonBox::ActionRole);
   folder->hide();
   layout->addWidget(buttons);
   for (auto* button : dialog->findChildren<QPushButton*>()) button->setAutoDefault(false);
+  saveButton->setDefault(true);
   const auto state = std::make_shared<PreviewState>();
   auto updateSave = [=, this] {
     if (state->package && !state->saving && !state->library.isEmpty() &&
@@ -360,13 +407,11 @@ void MainWindow::exportDiagnostics() {
       status->setText(tr("The library changed. Refresh before saving."));
     }
     if (!state->saving) library->setEnabled(hasLibrary() || library->isChecked());
-    saveButton->setEnabled(state->package && !state->stale && !state->saving &&
-                           QDir::isAbsolutePath(path->text()) && path->text().endsWith(".zip", Qt::CaseInsensitive));
+    saveButton->setEnabled(state->package && !state->stale && !state->saving);
   };
   auto* monitor = new QTimer(dialog);
   connect(monitor, &QTimer::timeout, dialog, updateSave);
   monitor->start(200);
-  connect(path, &QLineEdit::textChanged, dialog, updateSave);
   connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
   connect(dialog, &QDialog::finished, this, [=, this] {
     monitor->stop();
@@ -476,10 +521,11 @@ void MainWindow::exportDiagnostics() {
     state->id = library->isChecked() ? libraryId : QString{};
     updateSave();
     const auto mode = period->currentIndex();
-    QString advice = tr("Logs can cover earlier sessions and other libraries.");
+    QString advice = mode ? tr("Logs can cover earlier sessions and other libraries.") : QString();
     if (mode && !fileLog) advice += " " + tr("Logging is off. Existing logs can still be included.");
     if (mode && !library->isChecked()) advice += " " + tr("Logs may still mention library operations.");
     hint->setText(advice);
+    hint->setVisible(mode != 0);
     app::DiagnosticOptions request;
     if (!state->library.isEmpty()) request.library = state->library.toStdU16String();
     request.include_logs = mode != 0;
@@ -517,7 +563,7 @@ void MainWindow::exportDiagnostics() {
         issues->setVisible(!problems.isEmpty());
         for (const auto& [name, data] : state->package->files) {
           const auto key = QString::fromStdString(name);
-          const auto display = key.section('/', -1) + "    " + QLocale(QLocale::English).formattedDataSize(qint64(data.size()));
+          const auto display = key.section('/', -1) + "    " + dataSizeText(double(data.size()));
           auto* item = new QListWidgetItem(display);
           item->setData(Qt::UserRole, key);
           item->setToolTip(key);
@@ -543,21 +589,57 @@ void MainWindow::exportDiagnostics() {
   connect(buttons, &QDialogButtonBox::accepted, dialog, [=, this] {
     updateSave();
     if (!saveButton->isEnabled()) return;
+    const auto preview = state->package;
+    const auto base = "am-diagnostics-" + QDate::currentDate().toString("yyyyMMdd") + ".zip";
+    const auto suggested = diagnosticFolder.isEmpty() ? base : QDir(diagnosticFolder).filePath(base);
+    QString target;
+    QPointer<QDialog> guard(dialog);
+    if (options.chooseDiagnosticZip) target = options.chooseDiagnosticZip(suggested);
+    else {
+      QFileDialog picker(dialog, tr("Save ZIP"), suggested, tr("ZIP files (*.zip)"));
+      picker.setAcceptMode(QFileDialog::AcceptSave);
+      picker.setDefaultSuffix("zip");
+      if (picker.exec()) target = picker.selectedFiles().value(0);
+    }
+    if (!guard || target.isEmpty() || state->package != preview) return;
+    updateSave();
+    if (!saveButton->isEnabled()) return;
+    if (!target.endsWith(".zip", Qt::CaseInsensitive) || !QDir::isAbsolutePath(target)) {
+      status->setText(tr("Choose a local ZIP file."));
+      return;
+    }
+    diagnosticFolder = QFileInfo(target).absolutePath();
     state->saving = true;
     auto enable = [=](bool value) {
-      for (QWidget* w : std::initializer_list<QWidget*>{path, browse, period, library, refresh}) w->setEnabled(value);
+      for (QWidget* w : std::initializer_list<QWidget*>{period, library, refresh}) w->setEnabled(value);
       updateSave();
     };
     enable(false);
     folder->hide();
     status->setText(tr("Exporting…"));
     const auto token = state->preparation.get_token();
-    diagnosticWorker.start([=, this, package = state->package, target = path->text()] {
-      app::DiagnosticOptions output;
-      output.output = target.toStdU16String();
-      auto result = app::save_diagnostics(*package, output);
+    app::DiagnosticOptions output;
+    output.output = target.toStdU16String();
+    if (!logDirectory.isEmpty()) output.log_directory = logDirectory.toStdU16String();
+    if (!libraryPath.isEmpty()) output.library = libraryPath.toStdU16String();
+    // Capture whether the chooser confirmed replacement before queueing work.
+    const bool existing = QFileInfo::exists(target);
+    diagnosticWorker.start([=, this]() mutable {
+      auto save = [&]() -> am::Result<app::DiagnosticReport> {
+        if (existing) {
+          auto confirmed = app::diagnostic_replacement(output);
+          if (!confirmed) return confirmed.error();
+          output.replacement = *confirmed;
+        }
+        return app::save_diagnostics(*preview, output);
+      };
+      auto result = save();
+      const bool denied = existing && !output.replacement;
       QMetaObject::invokeMethod(this, [=, this, result = std::move(result)] {
-        const auto summary = result ? tr("ZIP saved.") : guiMessage(result.error());
+        const auto summary = result ? tr("ZIP saved.") :
+            denied ? tr("Choose a regular local ZIP outside libraries and log folders.") :
+            result.error().message_id == "am.diag.output_exists" ?
+              tr("The destination changed. Choose the ZIP again.") : guiMessage(result.error());
         if (result) recordMessage(summary);
         else recordMessage(summary, Level::error, result.error().message_id);
         if (result)

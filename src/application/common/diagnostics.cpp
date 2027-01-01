@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -707,11 +708,40 @@ Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions& options) {
   return save_diagnostics(**preview, options);
 }
 
+Result<DiagnosticReplacement> diagnostic_replacement(const DiagnosticOptions& options) {
+  try {
+    check_destination(options);
+    const auto path = fs::absolute(options.output).lexically_normal();
+    auto extension = path.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char ch) { return char(std::tolower(ch)); });
+    if (extension != ".zip" || take(paths::node_info(path)).kind != paths::NodeKind::file)
+      return failure("am.diag.arguments_invalid");
+    for (auto dir = path.parent_path(); !dir.empty(); dir = dir.parent_path()) {
+      if (fs::exists(paths::native(dir / "am-library.toml")) ||
+          (options.log_directory && fs::exists(*options.log_directory) && fs::equivalent(dir, *options.log_directory)) ||
+          (options.library && fs::exists(*options.library) && fs::equivalent(dir, *options.library)))
+        return failure("am.diag.arguments_invalid");
+      if (dir == dir.root_path()) break;
+    }
+    return DiagnosticReplacement{path, take(paths::open_source(path))->identity()};
+  } catch (...) {
+    return failure("am.diag.export_failed");
+  }
+}
+
 Result<DiagnosticReport> save_diagnostics(const DiagnosticPackage& package, const DiagnosticOptions& options) {
   fs::path temporary;
   try {
     check_destination(options);
-    check_unused(options.output);
+    const auto verify = [&] {
+      auto current = diagnostic_replacement(options);
+      if (!current || current->path != options.replacement->path ||
+          current->identity != options.replacement->identity)
+        throw failure("am.diag.output_exists", Errc::conflict);
+    };
+    if (options.replacement) verify();
+    else check_unused(options.output);
     auto report = package.report;
     const auto& entries = package.files;
     const auto output = fs::absolute(options.output);
@@ -739,7 +769,15 @@ Result<DiagnosticReport> save_diagnostics(const DiagnosticPackage& package, cons
     }
     (void)take(writer.finish());
     if (options.before_publish) options.before_publish(temporary);
-    publish(temporary, output, report);
+    if (options.replacement) {
+      verify();
+      // Same directory, no delete/copy fallback. Keep the old ZIP until the rename succeeds.
+      std::error_code ec;
+      fs::rename(paths::native(temporary), paths::native(output), ec);
+      if (ec) throw failure("am.diag.export_failed");
+    } else {
+      publish(temporary, output, report);
+    }
     temporary.clear();
     return report;
   } catch (const Error& e) {

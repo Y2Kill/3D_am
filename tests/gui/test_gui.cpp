@@ -87,6 +87,7 @@ bool modelFixture(const QString&, const QString&);
 bool sourcesFixture(const QString&, const QString&);
 #include "bulk_controller.hpp"
 #include "job_updates.hpp"
+#include "am/application/logging.hpp"
 #include "am/application/window_owner.hpp"
 #include "job_center.hpp"
 #include "am/storage/db/sqlite.hpp"
@@ -968,7 +969,18 @@ private slots:
       auto* list = help->findChild<QListWidget*>();
       auto* input = help->findChild<QLineEdit*>();
       QTRY_COMPARE(help->location(), "gui/index.md");
-      QCOMPARE(list->item(1)->text(), "Quick start");
+      QCOMPARE(list->item(1)->text(), "Start");
+      QVERIFY(!(list->item(1)->flags() & Qt::ItemIsSelectable));
+      QCOMPARE(list->item(2)->text(), "Quick start");
+      QSet<QString> paths;
+      for (int row = 0; row < list->count(); ++row) {
+        const auto path = list->item(row)->data(Qt::UserRole).toString();
+        if (path.isEmpty()) continue;
+        QVERIFY(!paths.contains(path));
+        paths.insert(path);
+      }
+      for (const auto& file : QDir(base + "gui").entryList({"*.md"}, QDir::Files))
+        QVERIFY2(paths.contains("gui/" + file), qPrintable(file));
       QVERIFY(browser->toPlainText().contains("User Guide"));
       const auto capture = [&](QString name) {
         QApplication::processEvents();
@@ -1171,6 +1183,9 @@ private slots:
       programs::Types types(&window,{},"test");
       types.show();
       check("applicationTypes",types.findChild<QTreeWidget*>());
+      rules::Question replace(&types, "replaceFirst", "Change First Application", "Replace?", {}, "Replace");
+      replace.show();
+      check("replaceFirst", replace.primary);
     }
     QVERIFY(window.startLibraries->item(0)->text().startsWith("Unavailable\n"));
     window.config.libraries.entries.clear();
@@ -1211,7 +1226,7 @@ private slots:
     action(window, "help.diagnostics")->trigger();
     auto* exportDialog = window.findChild<QDialog*>("exportDiagnostics");
     QVERIFY(exportDialog);
-    check("exportDiagnostics", exportDialog->findChild<QLineEdit*>("diagnosticPath"));
+    check("exportDiagnostics", exportDialog->findChild<QLineEdit*>("diagnosticFind"));
     exportDialog->close();
     window.openLibrary(lib);
     auto* catalog = window.findChild<Catalog*>();
@@ -1290,7 +1305,7 @@ private slots:
     navigation->customContextMenuRequested(navigation->visualItemRect(navigation->topLevelItem(0)).center());
     check("libraryNodeMenu", qobject_cast<QMenu*>(QApplication::activePopupWidget()));
     action(window, "library.properties")->trigger();
-    auto* properties = window.findChild<QMessageBox*>("libraryProperties");
+    auto* properties = window.findChild<QDialog*>("libraryProperties");
     QVERIFY(properties);
     check("libraryProperties", properties);
     properties->close();
@@ -1580,9 +1595,12 @@ private slots:
       QVERIFY(summary->text().contains(QString::fromLatin1(am::kAppVersion)));
       QVERIFY(summary->text().contains(QString::fromLatin1(qVersion())));
       QVERIFY(summary->text().contains("GPL-3.0-only") && summary->text().contains("without warranty"));
-      QVERIFY(summary->text().contains(window.settings().displayPath));
+      QVERIFY(summary->text().contains(QDir::toNativeSeparators(window.settings().displayPath)));
       QVERIFY(summary->textInteractionFlags().testFlag(Qt::TextSelectableByMouse));
       QVERIFY(about->grab().save(shots + "/about.png"));
+      QTest::keyClick(about->findChild<QPushButton*>("copyAbout"), Qt::Key_Space);
+      const auto copied = QApplication::clipboard()->text();
+      QVERIFY(copied.contains("OS:") && copied.contains(qVersion()) && !copied.contains("Settings:"));
       check("aboutDialog", licenses);
       licenses->click();
       QVERIFY(notices->isVisible() && !notices->toPlainText().isEmpty());
@@ -1816,14 +1834,13 @@ private slots:
     QVERIFY(dialog);
     auto* files = dialog->findChild<QListWidget*>("diagnosticFiles");
     auto* text = dialog->findChild<QListView*>("diagnosticText");
-    auto* path = dialog->findChild<QLineEdit*>("diagnosticPath");
     auto* find = dialog->findChild<QLineEdit*>("diagnosticFind");
     auto* period = dialog->findChild<QComboBox*>("diagnosticPeriod");
     auto* status = dialog->findChild<QLabel*>("diagnosticResult");
     auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
     auto* next = dialog->findChild<QPushButton*>("diagnosticNext");
     auto* library = dialog->findChild<QCheckBox*>("diagnosticLibrary");
-    QVERIFY(files && text && path && find && period && status && save && next && library);
+    QVERIFY(files && text && find && period && status && save && next && library);
     auto state = [&] {
       return QString("Result=%1 files=%2 lines=%3 save=%4 next=%5").arg(status->text())
           .arg(files->count()).arg(text->model()->rowCount()).arg(save->isEnabled()).arg(next->isEnabled());
@@ -1833,17 +1850,15 @@ private slots:
     QVERIFY(!library->isChecked() && !library->isEnabled());
     period->setCurrentIndex(3);
     period->setCurrentIndex(0);
-    path->setFocus();
-    path->setText(dir.filePath("result.zip"));
-    path->selectAll();
+    const auto target = dir.filePath("result.zip");
+    QString choice;
+    window.options.chooseDiagnosticZip = [&](QString) { return choice; };
     find->setText("library.open");
-    QCOMPARE(path->selectedText(), path->text());
     QVERIFY(!save->isEnabled());
     QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(state()), 60000);
     QCOMPARE(files->count(), 1);
-    QCOMPARE(path->selectedText(), dir.filePath("result.zip"));
     QCOMPARE(find->text(), "library.open");
-    QVERIFY(!QFileInfo::exists(path->text()));
+    QVERIFY(!QFileInfo::exists(target));
     period->setCurrentIndex(2);
     find->setFocus();
     find->selectAll();
@@ -1870,9 +1885,9 @@ private slots:
     QToolTip::hideText();
     text->clearSelection();
     text->horizontalScrollBar()->setValue(0);
-    QVERIFY(!QFileInfo::exists(path->text()));
-    const auto target = path->text();
-    path->clear();
+    QVERIFY(!QFileInfo::exists(target));
+    save->click();
+    QVERIFY(!QFileInfo::exists(target));
     const auto originalSize = dialog->size();
     dialog->resize(dialog->minimumSizeHint());
     QCoreApplication::processEvents();
@@ -1886,7 +1901,7 @@ private slots:
       QCOMPARE(dialog->palette().window().color().lightness() < 128, theme == QString("dark"));
       QVERIFY(dialog->grab().save(qEnvironmentVariable("AM_DIAGNOSTIC_ROOT") + "/" + theme + ".png"));
     }
-    path->setText(target);
+    choice = target;
     QCOMPARE(files->currentRow(), 1);
     dialog->findChild<QPushButton*>("diagnosticRefresh")->click();
     QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(state()), 60000);
@@ -1895,12 +1910,53 @@ private slots:
     QVERIFY(QFile::remove(log));
     save->click();
     QTRY_VERIFY2_WITH_TIMEOUT(status->text().startsWith("ZIP saved."), qPrintable(state()), 60000);
-    const auto saved = read(path->text());
+    const auto saved = read(target);
+    QVERIFY(saved.startsWith("PK"));
+    QVERIFY(write(target, "old"));
+    save->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(state()), 60000);
+    QVERIFY2(status->text().startsWith("ZIP saved."), qPrintable(state()));
+    QCOMPARE(read(target), saved);
+    choice = dir.filePath("missing/bad.zip");
     save->click();
     QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(state()), 60000);
     QVERIFY(!status->text().startsWith("ZIP saved."));
-    QCOMPARE(read(path->text()), saved);
     dialog->close();
+  }
+
+  void diagnosticReplacement() {
+    QTemporaryDir dir(root + "/replace-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto zip = dir.filePath("report.zip");
+    app::DiagnosticPackage package;
+    package.files["diagnostics.json"] = "{}";
+    app::DiagnosticOptions options;
+    options.output = zip.toStdU16String();
+    for (int step = 0; step < 5; ++step) {
+      QVERIFY(write(zip, "original"));
+      auto snapshot = app::diagnostic_replacement(options);
+      QVERIFY(snapshot);
+      options.replacement = *snapshot;
+      options.before_publish = [&](const auto& temporary) {
+        if (step == 0) throw std::runtime_error("Before publication");
+        if (step == 1) QVERIFY(write(zip, "changed contents"));
+        if (step == 2) QVERIFY(QFile::remove(zip));
+        if (step == 3) QVERIFY(QFile::remove(QString::fromStdU16String(temporary.u16string())));
+        if (step == 4) {
+          QVERIFY(QFile::rename(zip, dir.filePath("moved")));
+          QVERIFY(write(zip, "replaced"));
+        }
+      };
+      QVERIFY(!app::save_diagnostics(package, options));
+      if (step == 2) QVERIFY(!QFile::exists(zip));
+      else QCOMPARE(read(zip), QByteArray(step == 1 ? "changed contents" : step == 4 ? "replaced" : "original"));
+      QVERIFY(QDir(dir.path()).entryList({".am-diag-*"}, QDir::Files | QDir::Hidden).isEmpty());
+    }
+    options.log_directory = dir.path().toStdU16String();
+    QVERIFY(!app::diagnostic_replacement(options));
+    options.log_directory.reset();
+    QVERIFY(write(dir.filePath("am-library.toml"), "synthetic"));
+    QVERIFY(!app::diagnostic_replacement(options));
   }
 
   void diagnosticLibrary() {
@@ -1919,7 +1975,7 @@ private slots:
     auto* library = dialog->findChild<QCheckBox*>("diagnosticLibrary");
     auto* status = dialog->findChild<QLabel*>("diagnosticResult");
     auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
-    dialog->findChild<QLineEdit*>("diagnosticPath")->setText(dir.filePath("archive.zip"));
+    window.options.chooseDiagnosticZip = [&](QString) { return dir.filePath("archive.zip"); };
     QVERIFY(library->isChecked());
     QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(status->text()), 60000);
     QVERIFY(files->item(1)->text().contains("library.json"));
@@ -2049,22 +2105,28 @@ private slots:
       for (int i = 0; i < 501; ++i) window.statusBar()->showMessage(QString("History entry %1").arg(i));
       auto* list = history->findChild<QListWidget*>();
       QCOMPARE(list->count(), 500);
-      QVERIFY(list->item(0)->text().endsWith("info  History entry 1"));
-      list->setCurrentRow(499);
+      QVERIFY(list->item(499)->text().endsWith("info  History entry 1"));
+      list->setCurrentRow(0);
       history->findChild<QPushButton*>("copyMessages")->click();
       QVERIFY(QApplication::clipboard()->text().endsWith("History entry 500"));
+      list->scrollToItem(list->item(100), QAbstractItemView::PositionAtTop);
+      const auto old = list->itemAt(2, 2);
+      QVERIFY(old);
+      window.statusBar()->showMessage("More");
+      QCOMPARE(list->itemAt(2, 2), old);
+      QCOMPARE(list->count(), 500);
       action(window, "help.diagnostics")->trigger();
       auto* dialog = window.findChild<QDialog*>("exportDiagnostics");
       QVERIFY(dialog);
       const auto zip = dir.filePath("report.zip");
-      dialog->findChild<QLineEdit*>("diagnosticPath")->setText(zip);
+      window.options.chooseDiagnosticZip = [zip](QString) { return zip; };
       auto* buttons = dialog->findChild<QDialogButtonBox*>();
       buttons->button(QDialogButtonBox::Close)->click();
       QVERIFY(!QFile::exists(zip));
       action(window, "help.diagnostics")->trigger();
       dialog = window.findChild<QDialog*>("exportDiagnostics");
       QVERIFY(dialog);
-      dialog->findChild<QLineEdit*>("diagnosticPath")->setText(zip);
+      window.options.chooseDiagnosticZip = [zip](QString) { return zip; };
       auto* result = dialog->findChild<QLabel*>("diagnosticResult");
       auto* save = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save);
       QTRY_VERIFY2_WITH_TIMEOUT(save->isEnabled(), qPrintable(result->text()), 60000);
@@ -2096,6 +2158,120 @@ private slots:
   void copyForeign() { checkCopies("copyForeign"); }
   void copyConfig() { checkCopies("copyConfig"); }
   void copyWriting() { checkCopies("copyWriting"); }
+  void serviceWindows() {
+    QTemporaryDir dir(root + "/service-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("PrivateCanary");
+    QVERIFY(am::library::Library::init(options.initialLibrary.toStdU16String()));
+    MainWindow window(options);
+    window.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(window.ready() && window.hasLibrary(), qPrintable(window.windowTitle()), waitMs);
+    const auto shots = qEnvironmentVariable("AM_SERVICE_SHOTS");
+    const auto original = QApplication::font();
+    auto restore = qScopeGuard([&] { QApplication::setFont(original); });
+    for (bool large : {false, true}) {
+      auto font = original;
+      if (large) font.setPointSizeF(font.pointSizeF() > 0 ? font.pointSizeF() * 1.5 : 18.);
+      QApplication::setFont(font);
+      QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        auto close = qScopeGuard([dialog] { dialog->reject(); });
+        auto* nav = dialog->findChild<QListWidget*>();
+        const auto normal = dialog->size();
+        for (bool minimum : {false, true}) {
+          if (minimum) dialog->resize(1, 1);
+          nav->setFocus();
+          QTest::keyClick(nav, Qt::Key_Home);
+          QApplication::processEvents();
+          const auto width = dialog->width();
+          for (int i = 0; i < nav->count(); ++i) {
+            if (i) QTest::keyClick(nav, Qt::Key_Down);
+            QApplication::processEvents();
+            QCOMPARE(nav->currentRow(), i);
+            const auto name = nav->currentItem()->text();
+            QCOMPARE(dialog->width(), width);
+            for (auto* area : dialog->findChildren<QAbstractScrollArea*>()) {
+              if (area->window() != dialog || !area->isVisible()) continue;
+              auto* bar = area->horizontalScrollBar();
+              const auto state = QString("%1 %2 wide, %3 %4 pixels hidden, font %5")
+                  .arg(name).arg(width).arg(area->metaObject()->className()).arg(bar->maximum()).arg(font.pointSizeF());
+              QVERIFY2(!bar->maximum(), qPrintable(state));
+            }
+            if (!shots.isEmpty()) {
+              const auto file = shots + "/" + name + (large ? "-large" : "") + (minimum ? "-min" : "") + ".png";
+              QVERIFY(dialog->grab().save(file));
+            }
+          }
+          auto* search = dialog->findChild<QLineEdit*>("commandSearch");
+          search->setFocus();
+          QTest::keyClicks(search, "xyzzy");
+          dialog->resize(normal);
+          QApplication::processEvents();
+          QCOMPARE(search->text(), "xyzzy");
+          QVERIFY(search->hasFocus());
+          search->clear();
+        }
+      });
+      action(window, "file.settings")->trigger();
+    }
+    QApplication::setFont(original);
+    const auto id = window.libraryId.toStdString();
+    window.libraryProperties(id);
+    auto* box = window.findChild<QDialog*>("libraryProperties");
+    QVERIFY(box);
+    box->close();
+    QTRY_VERIFY2_WITH_TIMEOUT(!window.findChild<QDialog*>("libraryProperties"), "Properties still open", waitMs);
+    window.config.libraries.entries.push_back({"offline", dir.filePath("PrivatePath").toStdU16String(), "PrivateName"});
+    window.connections->sync(window.config.libraries);
+    QTRY_VERIFY2_WITH_TIMEOUT(!window.connections->opening("offline"),
+                              qPrintable(window.connections->reason("offline")), waitMs);
+    const auto reason = window.connections->reason("offline");
+    QVERIFY(!reason.isEmpty());
+    window.libraryProperties("offline");
+    box = window.findChild<QDialog*>("libraryProperties");
+    QVERIFY(box);
+    QTest::keyClick(box->findChild<QPushButton*>("copyProperties"), Qt::Key_Space);
+    const auto copied = QApplication::clipboard()->text();
+    QCOMPARE(copied, "Access: " + reason);
+    QVERIFY(!copied.contains("Private") && !copied.contains(dir.path()));
+    box->close();
+    window.config.libraries.entries.pop_back();
+    window.connections->sync(window.config.libraries);
+
+    auto checkAccess = [&](MainWindow& owner, const QString& expected) {
+      QTRY_VERIFY2_WITH_TIMEOUT(!owner.findChild<QDialog*>("libraryProperties") && !owner.jobsWindow->hasWork(),
+                                qPrintable(owner.windowTitle()), waitMs);
+      owner.libraryProperties(id);
+      auto* dialog = owner.findChild<QDialog*>("libraryProperties");
+      QVERIFY(dialog);
+      auto* access = dialog->findChild<QLabel*>("libraryAccess");
+      auto* size = dialog->findChild<QLabel*>("librarySize");
+      QTRY_VERIFY2_WITH_TIMEOUT(size->property("complete").toBool(), qPrintable(access->text() + " " + size->text()), waitMs);
+      QCOMPARE(access->text(), expected);
+      QTest::keyClick(dialog->findChild<QPushButton*>("copyProperties"), Qt::Key_Space);
+      const auto details = QApplication::clipboard()->text();
+      QVERIFY(details.contains("Access: " + expected) && !details.contains("Private") && !details.contains(dir.path()));
+      dialog->close();
+    };
+    options.safe = true;
+    {
+      MainWindow safe(options);
+      safe.show();
+      QTRY_VERIFY2_WITH_TIMEOUT(safe.ready() && safe.hasLibrary(), qPrintable(safe.windowTitle()), waitMs);
+      checkAccess(safe, "Read-only");
+    }
+    if (storageWritable(options.initialLibrary)) {
+      am::library::OpenOptions opts;
+      opts.mode = am::library::Mode::read_write;
+      opts.capabilities.emplace().mode = am::repository::StorageMode::full;
+      auto writer = am::library::Library::open(options.initialLibrary.toStdU16String(), opts);
+      QVERIFY(writer);
+      checkAccess(window, "Busy");
+    }
+  }
+
   void settingsDialog() {
     QTemporaryDir dir(root + "/dialog-XXXXXX");
     const auto options = startup(dir.path());
@@ -2115,7 +2291,8 @@ private slots:
         QCOMPARE(dialog->windowTitle(), "Settings");
         auto* pages = dialog->findChild<QListWidget*>();
         QVERIFY(pages && pages->count() == 6);
-        QCOMPARE(pages->currentItem()->text(), "Appearance");
+        QCOMPARE(pages->currentItem()->text(), cancel ? "Keyboard" : "General");
+        pages->setCurrentItem(pages->findItems("Appearance", Qt::MatchExactly).first());
         auto* theme = dialog->findChild<QStackedWidget*>()->currentWidget()->findChild<QComboBox*>();
         QVERIFY(theme && theme->isVisible() && theme->isEnabled());
         QCOMPARE(theme->currentData().toString(), cancel ? "light" : "system");
@@ -2195,10 +2372,25 @@ private slots:
         QCOMPARE(tree->findItems("View / Toolbar", Qt::MatchExactly).size(), 1);
         for (int i = 0; i < tree->topLevelItemCount(); ++i)
           if (tree->topLevelItem(i)->data(0, Qt::UserRole) == "file.open") tree->setCurrentItem(tree->topLevelItem(i));
-        if (!reset) dialog->findChild<QKeySequenceEdit*>()->setKeySequence(QKeySequence("Ctrl+Q"));
+        auto* search = page->findChild<QLineEdit*>("commandSearch");
+        search->setFocus();
+        QTest::keyClick(search, Qt::Key_Q, Qt::ControlModifier);
+        QCOMPARE(search->text(), "Ctrl+Q");
+        QTest::keyClick(search, Qt::Key_Return);
+        QVERIFY(dialog->isVisible());
+        search->clear();
+        for (int i = 0; i < tree->topLevelItemCount(); ++i)
+          if (tree->topLevelItem(i)->data(0, Qt::UserRole) == "file.open") tree->setCurrentItem(tree->topLevelItem(i));
+        if (!reset) {
+          auto* input = dialog->findChild<QKeySequenceEdit*>();
+          input->setFocus();
+          QTest::keyClick(input, Qt::Key_Q, Qt::ControlModifier);
+        }
         for (auto* button : dialog->findChildren<QPushButton*>())
           if (button->text() == (reset ? "Reset" : "Assign")) button->click();
         if (!reset) {
+          QVERIFY(tree->currentItem()->text(2).contains("Also used by"));
+          QVERIFY(!tree->findItems("Not active. Used by", Qt::MatchContains, 2).isEmpty());
           shot(*dialog, "shortcuts");
           shellShot(*dialog, "keyboard");
         }
@@ -3155,7 +3347,7 @@ private slots:
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       QVERIFY(dialog);
       const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
-      dialog->findChild<QListWidget*>()->setCurrentRow(1);
+      dialog->findChild<QListWidget*>()->setCurrentRow(2);
       auto* group = dialog->findChild<QWidget*>("rowHeights");
       QVERIFY(group);
       const auto boxes = group->findChildren<QSpinBox*>();
@@ -3179,7 +3371,7 @@ private slots:
       QVERIFY(!apply->isEnabled());
       QApplication::processEvents();
       QVERIFY(dialog->grab().save(qEnvironmentVariable("AM_LAYOUT_SHOTS") + "/catalog.png"));
-      group->findChild<QPushButton*>()->click();
+      dialog->findChild<QPushButton*>("restoreSizes")->click();
       for (int i = 0; i < 3; ++i) QCOMPARE(boxes[i]->value(), app::table_heights[i]);
       apply->click();
       QCOMPARE(catalog->rowHeight(), 64);
@@ -3237,7 +3429,7 @@ private slots:
           QVERIFY(dialog);
           const auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
           auto* pages = dialog->findChild<QListWidget*>();
-          pages->setCurrentRow(1);
+          pages->setCurrentItem(pages->findItems("Catalog", Qt::MatchExactly).first());
           QCOMPARE(pages->currentItem()->text(), "Catalog");
           auto* page = dialog->findChild<QStackedWidget*>()->currentWidget();
           auto spins = page->findChild<QWidget*>("thumbnailSizes")->findChildren<QSpinBox*>();
@@ -4269,19 +4461,22 @@ future={feature=42}
       QVERIFY(global && local && apply && !apply->isEnabled());
       auto* retention = dialog->findChild<QSpinBox*>("jobHistoryDays");
       QVERIFY(retention && retention->value()==30);
-      retention->setValue(0);
+      auto* keep = dialog->findChild<QComboBox*>("jobRetention");
+      keep->setFocus();
+      QTest::keyClick(keep, Qt::Key_End);
       QVERIFY(apply->isEnabled());
-      QCOMPARE(retention->text(),"Keep all");
+      QVERIFY(retention->isHidden());
+      pages->setCurrentRow(1);
       apply->click();
       QCOMPARE(win.settings().data.job_history_days,0);
-      QCOMPARE(local->text(), "Card tooltips");
+      QCOMPARE(local->text(), "Tooltips");
       global->click();
       QVERIFY(!local->isEnabled() && local->isChecked() && apply->isEnabled());
       global->click();
       QVERIFY(local->isEnabled() && !apply->isEnabled());
       global->click();
       QVERIFY(dialog->grab().save(shots + "/appearance-disabled.png"));
-      pages->setCurrentRow(1);
+      pages->setCurrentItem(pages->findItems("Catalog", Qt::MatchExactly).first());
       auto* page = dialog->findChild<QStackedWidget*>()->currentWidget();
       auto* rowHeight = page->findChild<QComboBox*>();
       auto* small = page->findChild<QSpinBox*>();
@@ -5972,7 +6167,8 @@ private slots:
       timeout.start(waitMs);
       if (step == 1) {
         w.config.data.write_changes = "manual";
-        QVERIFY2(focusForKey(w.findChild<QWidget*>("row-title")), qPrintable(focusStateFor(w)));
+        // Details may be rebuilding this row.
+        QTRY_VERIFY2_WITH_TIMEOUT(focusForKey(w.findChild<QWidget*>("row-title")), qPrintable(focusStateFor(w)), waitMs);
         editTitle(w, "Draft");
         QTRY_VERIFY2_WITH_TIMEOUT(w.drafts->hasChanges(), qPrintable(focusStateFor(w)), waitMs);
       }
@@ -11760,7 +11956,7 @@ private slots:
           auto* pages = dialog->findChild<QListWidget*>();
           auto* find = dialog->findChild<QPushButton*>("findInstalled");
           QVERIFY(find && !find->isEnabled());
-          for (int row : {0, 1, 2}) {
+          for (int row = 0; row < pages->count(); ++row) {
             pages->setCurrentRow(row);
             bool explained = false;
             for (auto* label : dialog->findChildren<QLabel*>())
@@ -12639,12 +12835,17 @@ private slots:
       QVERIFY(capture(menu, "menu-" + theme));
       menu->close();
       action(win, "library.properties")->trigger();
-      auto* box = win.findChild<QMessageBox*>("libraryProperties");
+      auto* box = win.findChild<QDialog*>("libraryProperties");
       QVERIFY(box);
-      QTRY_VERIFY_WITH_TIMEOUT(box->informativeText().contains("Assets:"), waitMs);
+      auto* size = box->findChild<QLabel*>("librarySize");
+      QTRY_VERIFY2_WITH_TIMEOUT(size && size->property("complete").toBool(), qPrintable(box->windowTitle()), 90000);
+      QTest::keyClick(box->findChild<QPushButton*>("copyProperties"), Qt::Key_Space);
+      const auto copied = QApplication::clipboard()->text();
+      QVERIFY(copied.contains("Assets:") && copied.contains("Size on disk:"));
+      QVERIFY(!copied.contains("Name:") && !copied.contains("Folder:") && !copied.contains(dir.path()));
       QVERIFY(capture(box, "properties-" + theme));
       box->close();
-      QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<QMessageBox*>("libraryProperties"), waitMs);
+      QTRY_VERIFY_WITH_TIMEOUT(!win.findChild<QDialog*>("libraryProperties"), waitMs);
     }
     const auto layout = win.saveState();
     for (auto* panel : {"preview", "files", "details"}) win.findChild<QDockWidget*>(panel)->hide();

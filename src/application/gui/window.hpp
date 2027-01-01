@@ -65,6 +65,7 @@ struct WindowOptions {
   am::catalog::query::OpenPolicy discovery{};
   programs::Hooks programHooks{};
   std::function<void(std::stop_token)> attentionProgress{};
+  std::function<QString(QString)> chooseDiagnosticZip{};
   void record(const char* name) const { if (mark) mark(name); }
 };
 struct Binding {
@@ -158,6 +159,7 @@ private:
   void buildActions();
   void refresh();
   void paletteDialog();
+  int lastSettingsPage = 0;
   void settingsDialog(bool keyboard, bool previewPage = false);
   void invoke(const std::string& id);
   void hideLibraryPanels();
@@ -203,12 +205,11 @@ private:
   void logLibraryClose();
   void showHistory();
   void exportDiagnostics();
-  QString logDirectory;
+  QString logDirectory, diagnosticFolder;
   std::shared_ptr<am::log::Sink> fileLog;
   QElapsedTimer sessionTime, openTime;
   std::int64_t libraryAssets = -1;
   QStringList messages;
-  QTimer historyScroll;
   QListWidget* historyList = nullptr;
   QDialog* historyDialog = nullptr;
   QDialog* exportDialog = nullptr;

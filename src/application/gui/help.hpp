@@ -84,6 +84,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"settingsLibraries", "gui/libraries.md#startup-and-order"},
     {"settingsApplications", "gui/applications.md#applications"},
     {"applicationPicker", "gui/applications.md#find-installed-applications"},
+    {"replaceFirst", "gui/applications.md#file-types"},
     {"applicationTypes", "gui/applications.md#file-types"},
     {"navigation", "gui/navigation.md#navigation"},
     {"searchBar", "gui/search.md#search"},
@@ -177,11 +178,10 @@ private:
     int scroll = -1;
   };
   struct Page {
-    QString path, title, markdown, text;
+    QString path, title, markdown, text, section;
   };
   struct Guide {
     QList<Page> pages;
-    qsizetype listed = 0;
     QHash<QString, QImage> images;
   };
   static Guide readGuide(const QString& root, const QString& language);

@@ -4,6 +4,8 @@
 #include "bulk_controller.hpp"
 #endif
 #include "window.hpp"
+#include "window_rules.hpp"
+#include <QDir>
 #include "am/foundation/version.hpp"
 #include <QClipboard>
 #include <QDesktopServices>
@@ -436,15 +438,18 @@ void MainWindow::registerCommands() {
         about.setObjectName("aboutDialog");
         about.setWindowTitle(tr("About"));
         auto* layout = new QVBoxLayout(&about);
+        rules::applySpacing(layout);
         auto* summary = new QLabel(&about);
         summary->setObjectName("aboutSummary");
         summary->setTextFormat(Qt::PlainText);
         summary->setWordWrap(true);
         summary->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-        summary->setText(tr("AM Asset Catalog %1\nQt %2\n\nGNU GPL version 3 only (GPL-3.0-only)\n"
-                            "This program comes without warranty.\n\nSettings: %3\nSource: %4")
-                             .arg(QString::fromLatin1(am::kAppVersion), QString::fromLatin1(qVersion()),
-                                  config.displayPath, config.source));
+        const auto version = QString::fromLatin1(am::kAppVersion);
+        const auto qt = QString::fromLatin1(qVersion());
+        summary->setText(tr("AM Asset Catalog\n%1\n\nGNU GPL version 3 only (GPL-3.0-only). "
+                            "This program comes without warranty.\nQt %2\nSettings: %3")
+                             .arg(version, qt, QDir::toNativeSeparators(config.displayPath)));
+        summary->setToolTip(tr("Source: %1").arg(config.source));
         layout->addWidget(summary);
         auto* notices = new QTextBrowser(&about);
         notices->setObjectName("aboutNotices");
@@ -452,7 +457,12 @@ void MainWindow::registerCommands() {
         notices->hide();
         layout->addWidget(notices);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &about);
-        auto* licenses = buttons->addButton(tr("Third-party licenses"), QDialogButtonBox::ActionRole);
+        auto* licenses = buttons->addButton(tr("Third-Party Licenses"), QDialogButtonBox::ActionRole);
+        auto* copy = buttons->addButton(tr("Copy"), QDialogButtonBox::ActionRole);
+        copy->setObjectName("copyAbout");
+        connect(copy, &QPushButton::clicked, &about, [version, qt] {
+          QApplication::clipboard()->setText(tr("AM Asset Catalog %1\nQt %2\nOS: %3").arg(version, qt, feedbackSystem()));
+        });
         licenses->setObjectName("aboutLicenses");
         licenses->setCheckable(true);
         connect(licenses, &QPushButton::toggled, &about, [notices, &about](bool show) {
@@ -468,6 +478,11 @@ void MainWindow::registerCommands() {
         });
         connect(buttons, &QDialogButtonBox::rejected, &about, &QDialog::reject);
         layout->addWidget(buttons);
+        licenses->setAutoDefault(false);
+        copy->setAutoDefault(false);
+        buttons->button(QDialogButtonBox::Close)->setDefault(true);
+        buttons->button(QDialogButtonBox::Close)->setFocus();
+        rules::sizeToContents(about);
         about.exec();
       });
 }

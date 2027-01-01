@@ -8,6 +8,7 @@
 #include "am/foundation/uuid.hpp"
 #include <QApplication>
 #include <QCheckBox>
+#include <QKeyEvent>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -205,35 +206,71 @@ QList<Match> Picker::selected() const {
 
 Types::Types(QWidget* parent, const app::Applications& apps, const std::string& id) : QDialog(parent) {
   setObjectName("applicationTypes");
-  setWindowTitle(tr("File Types"));
+  QMap<QString, QString> names;
+  for (const auto& program : apps.programs) names.insert(q(program.id), q(program.name));
+  const auto current = q(id);
+  const auto name = names.value(current);
+  setWindowTitle(name.isEmpty() ? tr("File Types") : tr("File Types: %1").arg(name));
   resize(420,480);
   auto* layout = new QVBoxLayout(this);
+  rules::applySpacing(layout);
   list = new QTreeWidget;
   list->setAccessibleName(windowTitle());
-  list->setHeaderLabels({tr("File type"),tr("Main")});
+  list->setMinimumWidth(rules::questionWidth - 2 * rules::margin);
+  list->setHeaderLabels({tr("Can open"), tr("Use first")});
+  list->header()->setSectionResizeMode(QHeaderView::Stretch);
   list->setRootIsDecorated(false);
   list->setAllColumnsShowFocus(false);
   list->setItemDelegate(new Checks(list));
+  list->installEventFilter(this);
+  list->viewport()->installEventFilter(this);
   layout->addWidget(list);
-  auto add = [this](QString key, bool use, bool main) {
-    auto* item = new QTreeWidgetItem(list,{key.toUpper()});
-    item->setData(0,Qt::UserRole,key);
-    item->setCheckState(0,use ? Qt::Checked : Qt::Unchecked);
-    item->setCheckState(1,main ? Qt::Checked : Qt::Unchecked);
+  // Store the proposed order on each row. Only the parent dialog can commit it.
+  auto display = [this, names, current](QTreeWidgetItem* item, const QStringList& order) {
+    QSignalBlocker block(list);
+    item->setData(0, Qt::UserRole + 1, order);
+    item->setCheckState(0, order.contains(current) ? Qt::Checked : Qt::Unchecked);
+    const bool first = order.value(0) == current;
+    item->setData(1, Qt::CheckStateRole, first ? QVariant(int(Qt::Checked)) : QVariant());
+    item->setText(1, first ? QString() : names.value(order.value(0)));
+    item->setToolTip(1, item->text(1));
+    item->setData(1, Qt::AccessibleTextRole, tr("Use first for %1: %2")
+                  .arg(item->text(0), names.value(order.value(0))));
+  };
+  auto add = [this, display](QString key, const QStringList& order) {
+    auto* item = new QTreeWidgetItem(list, {key.toUpper()});
+    item->setData(0, Qt::UserRole, key);
+    display(item, order);
     return item;
   };
   auto keys = extensions();
   for (const auto& [key,ids] : apps.assignments)
     if (!keys.contains(q(key))) keys << q(key);
-  for (const auto& key : keys) {
-    auto it = apps.assignments.find(key.toStdString());
-    bool use = it != apps.assignments.end() && std::find(it->second.begin(),it->second.end(),id) != it->second.end();
-    add(key,use,use && it->second.front() == id);
-  }
-  connect(list,&QTreeWidget::itemChanged,this,[](QTreeWidgetItem* item,int column) {
-    if (column && item->checkState(1) == Qt::Checked) item->setCheckState(0,Qt::Checked);
-    if (!column && item->checkState(0) == Qt::Unchecked) item->setCheckState(1,Qt::Unchecked);
+  QMap<QString, QStringList> orders;
+  for (const auto& [key, ids] : apps.assignments)
+    for (const auto& program : ids) orders[q(key)].append(q(program));
+  for (bool selected : {true, false})
+    for (const auto& key : keys)
+      if (orders.value(key).contains(current) == selected) add(key, orders.value(key));
+  connect(list, &QTreeWidget::itemChanged, this, [display, current](QTreeWidgetItem* item, int column) {
+    auto order = item->data(0, Qt::UserRole + 1).toStringList();
+    if (!column) {
+      if (item->checkState(0) == Qt::Unchecked) order.removeAll(current);
+      else if (!order.contains(current)) order.append(current);
+    } else if (order.value(0) == current && item->checkState(1) == Qt::Unchecked) {
+      order.move(0, order.size() - 1);
+    }
+    display(item, order);
   });
+  replace = [this, display, name, current](QTreeWidgetItem* item) {
+    auto order = item->data(0, Qt::UserRole + 1).toStringList();
+    if (!rules::ask(this, "replaceFirst", tr("Change First Application"),
+        tr("Use %1 first for %2 instead of %3?").arg(name, item->text(0), item->text(1)),
+        tr("%1 will still be able to open these files.").arg(item->text(1)), tr("Replace"))) return;
+    order.removeAll(current);
+    order.prepend(current);
+    display(item, order);
+  };
   auto* row = new QHBoxLayout;
   auto* edit = new QLineEdit;
   edit->setPlaceholderText(tr("Other extension"));
@@ -250,26 +287,47 @@ Types::Types(QWidget* parent, const app::Applications& apps, const std::string& 
       return;
     }
     auto items = list->findItems(key.toUpper(),Qt::MatchExactly);
-    auto* item = items.empty() ? add(key,true,false) : items.front();
+    auto* item = items.empty() ? add(key,{}) : items.front();
     item->setCheckState(0,Qt::Checked);
     list->setCurrentItem(item);
     edit->clear();
   });
   auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   layout->addWidget(box);
+  button->setAutoDefault(false);
+  box->button(QDialogButtonBox::Ok)->setDefault(true);
+  list->setCurrentItem(list->topLevelItem(0));
+  list->setFocus();
   connect(box,&QDialogButtonBox::accepted,this,&QDialog::accept);
   connect(box,&QDialogButtonBox::rejected,this,&QDialog::reject);
 }
 
-void Types::apply(app::Applications& apps, const std::string& id) {
+bool Types::eventFilter(QObject* obj, QEvent* event) {
+  if (obj == list->viewport() && event->type() == QEvent::MouseButtonPress) {
+    auto* mouse = static_cast<QMouseEvent*>(event);
+    const auto index = list->indexAt(mouse->position().toPoint());
+    if (mouse->button() == Qt::LeftButton && index.column() == 1 && !index.data().toString().isEmpty()) {
+      list->setCurrentIndex(index);
+      replace(list->currentItem());
+      return true;
+    }
+  }
+  if (obj == list && event->type() == QEvent::KeyPress && list->currentColumn() == 1 &&
+      static_cast<QKeyEvent*>(event)->key() == Qt::Key_Space && list->currentItem() &&
+      !list->currentItem()->text(1).isEmpty()) {
+    replace(list->currentItem());
+    return true;
+  }
+  return QDialog::eventFilter(obj, event);
+}
+
+void Types::apply(app::Applications& apps, const std::string&) {
   for (int i = 0; i < list->topLevelItemCount(); ++i) {
     auto* item = list->topLevelItem(i);
-    const auto key = item->data(0,Qt::UserRole).toString().toStdString();
+    const auto key = item->data(0, Qt::UserRole).toString().toStdString();
     auto& ids = apps.assignments[key];
-    const bool main = item->checkState(1) == Qt::Checked;
-    const bool use = item->checkState(0) == Qt::Checked;
-    if (!use || main || (!ids.empty() && ids.front() == id)) std::erase(ids,id);
-    if (use && std::find(ids.begin(),ids.end(),id) == ids.end()) ids.insert(main ? ids.begin() : ids.end(),id);
+    ids.clear();
+    for (const auto& program : item->data(0, Qt::UserRole + 1).toStringList()) ids.push_back(program.toStdString());
     if (ids.empty()) apps.assignments.erase(key);
   }
 }
@@ -279,14 +337,17 @@ Page::Page(MainWindow* host, bool canEdit)
   setWindowTitle(tr("Applications"));
   auto* layout = new QVBoxLayout(this);
   rules::applySpacing(layout);
-  rules::addSection(layout, tr("Programs and file types"));
   table = new QTreeWidget;
   table->setAccessibleName(windowTitle());
   table->setRootIsDecorated(false);
-  table->setHeaderLabels({tr("Application"),tr("File types"),tr("Location")});
+  table->setHeaderLabels({tr("Application"), tr("Opens")});
+  table->header()->setSectionResizeMode(QHeaderView::Stretch);
+  table->setTextElideMode(Qt::ElideMiddle);
+  table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   table->setMinimumHeight(table->fontMetrics().height()*4);
   layout->addWidget(table,1);
   auto* controls = new QHBoxLayout;
+  controls->setObjectName("programControls");
   layout->addLayout(controls);
   auto button = [&](QString text, QString id) {
     auto* b = new QPushButton(text);
@@ -353,7 +414,7 @@ Page::Page(MainWindow* host, bool canEdit)
       : tr("No applications yet. Choose Find Installed… or Add Application…"));
   empty->setObjectName("emptyApplications");
   refresh(0);
-  rules::addSection(layout, tr("Working copies"));
+  rules::addSection(layout, tr("Files opened in other applications"));
   summary = new QVBoxLayout;
   layout->addLayout(summary);
   auto* footer = new QHBoxLayout;
@@ -388,17 +449,28 @@ void Page::refresh(int index) {
     QStringList labels;
     for (const auto& [key,ids] : data.assignments)
       if (std::find(ids.begin(),ids.end(),item.id) != ids.end())
-        labels << (ids.front() == item.id ? tr("%1 (main)").arg(q(key).toUpper()) : q(key).toUpper());
+        labels << q(key).toUpper();
     const auto path = QDir::toNativeSeparators(q(item.path));
-    auto* entry = new QTreeWidgetItem(table,{q(item.name),labels.join(", "),path});
+    auto* entry = new QTreeWidgetItem(table,{q(item.name) + "\n" + path, labels.join(", ")});
     entry->setIcon(0,style()->standardIcon(QStyle::SP_ComputerIcon));
     entry->setToolTip(1,entry->text(1));
-    entry->setToolTip(2,path);
+    entry->setToolTip(0, entry->text(0));
     if (!executable(q(item.path))) {
-      auto* retry = new QPushButton(tr("Not found. Find again…"));
+      entry->setIcon(0, style()->standardIcon(QStyle::SP_MessageBoxWarning));
+      entry->setText(0, tr("%1 (not found)").arg(q(item.name)) + "\n" + path);
+      auto* retry = new QPushButton(tr("Find Again…"));
       retry->setToolTip(path);
       retry->setEnabled(editable);
-      table->setItemWidget(entry,2,retry);
+      auto* actions = new QWidget;
+      auto* column = new QVBoxLayout(actions);
+      column->setContentsMargins(0, 0, 0, 0);
+      auto* typesLabel = new QLabel(entry->text(1));
+      typesLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+      typesLabel->setToolTip(entry->text(1));
+      column->addWidget(typesLabel);
+      column->addWidget(retry, 0, Qt::AlignLeft);
+      entry->setText(1, {});
+      table->setItemWidget(entry, 1, actions);
       connect(retry,&QPushButton::clicked,this,[this,row] {
         const auto replacement = browse(this,window->options.programHooks);
         if (!executable(replacement)) return;
@@ -409,7 +481,6 @@ void Page::refresh(int index) {
     }
     ++row;
   }
-  for (int i = 0; i < 3; ++i) table->resizeColumnToContents(i);
   if (row) table->setCurrentItem(table->topLevelItem((std::min)(index,row-1)));
 }
 }  // namespace programs

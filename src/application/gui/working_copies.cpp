@@ -242,8 +242,12 @@ void WorkingCopies::refreshSummary(programs::Page* page, QPushButton* folder) {
     view->setWidget(entries);
     area->insertWidget(0,view,1);
   } else delete entries;
-  page->usage->setText(tr("Temporary copies: %1. Changed copies: %2. Unverified: %3.")
-      .arg(dataSizeText(double(bytes))).arg(edits).arg(unknown));
+  const auto count = qsizetype(states.size()) - unknown;
+  auto text = !count ? unknown ? QString() : tr("No temporary copies.") : count == 1 ? tr("1 temporary copy, %1.").arg(dataSizeText(double(bytes))) :
+                           tr("%1 temporary copies, %2.").arg(count).arg(dataSizeText(double(bytes)));
+  if (edits) text += " " + (edits == 1 ? tr("1 has changes.") : tr("%1 have changes.").arg(edits));
+  if (unknown) text += " " + tr("Unverified folders: %1.").arg(unknown);
+  page->usage->setText(text.trimmed());
 }
 
 bool WorkingCopies::canClear(const State& state) const {

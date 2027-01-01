@@ -28,7 +28,7 @@ history	diagnostics.cpp historyDialog = new QDialog(this);
 history	diagnostics.cpp historyDialog->setWindowTitle(tr("Message History"));
 diagnostics	diagnostics.cpp auto* dialog = exportDialog = new QDialog(this);
 diagnostics	diagnostics.cpp dialog->setWindowTitle(tr("Export Diagnostics"));
-native	diagnostics.cpp const auto file = QFileDialog::getSaveFileName(dialog, tr("Export Diagnostics"), path->text(),
+native	diagnostics.cpp QFileDialog picker(dialog, tr("Save ZIP"), suggested, tr("ZIP files (*.zip)"));
 writing	draft_queue.cpp QProgressDialog dialog(tr("Writing changes…"), {}, 0, 0, window);
 writing	draft_queue.cpp dialog.setWindowTitle(tr("Unsaved changes"));
 editor	editor_window.cpp explicit EditorWindow(Inspector* inspector) : QWidget(inspector->window, Qt::Window), source(inspector) {
@@ -84,7 +84,8 @@ wait	job_center.cpp setWindowTitle(title.isEmpty() ? tr("Closing when jobs finis
 wait	job_center.hpp class JobWaitDialog final : public QDialog {
 center	job_center.hpp class JobCenter final : public QDialog {
 native	libraries.cpp if (path.isEmpty()) path = QFileDialog::getExistingDirectory(this, expectedId.empty() ? tr("Connect Library") : tr("Locate Library"));
-properties	libraries.cpp auto* box = new QMessageBox(QMessageBox::Information, tr("Library Properties"), title(ref),
+properties	libraries.cpp auto* box = new QDialog(this);
+properties	libraries.cpp box->setWindowTitle(tr("Library Properties"));
 native	libraries.cpp const auto destination = QFileDialog::getExistingDirectory(this, tr("Export Selected Assets"));
 context-library	libraries.cpp auto* menu = new QMenu(parent);
 native	new_library.cpp auto selected = QFileDialog::getExistingDirectory(dialog, tr("Choose Folder"), path->text());
@@ -105,7 +106,7 @@ Facets	search.cpp auto* menu = new QMenu(compact);
 settingsAppearance	settings.cpp setWindowTitle(tr("Appearance"));
 settingsCatalog	settings.cpp setWindowTitle(tr("Catalog"));
 settingsKeyboard	settings.cpp setWindowTitle(tr("Keyboard"));
-settingsGeneral	settings.cpp QDialog dialog(this);
+settingsGeneral	settings.cpp class SettingsDialog final : public QDialog {
 settingsGeneral	settings.cpp dialog.setWindowTitle(tr("Settings"));
 settingsGeneral	settings.cpp general->setWindowTitle(tr("General"));
 settingsLibraries	settings.cpp libraries->setWindowTitle(tr("Libraries"));
@@ -114,7 +115,8 @@ settingsApplications	applications.cpp setWindowTitle(tr("Applications"));
 applicationPicker	applications.hpp class Picker final : public QDialog {
 applicationPicker	applications.cpp setWindowTitle(choose ? tr("Choose Application") : tr("Installed Applications"));
 applicationTypes	applications.hpp class Types final : public QDialog {
-applicationTypes	applications.cpp setWindowTitle(tr("File Types"));
+applicationTypes	applications.cpp setWindowTitle(name.isEmpty() ? tr("File Types") : tr("File Types: %1").arg(name));
+replaceFirst	applications.cpp if (!rules::ask(this, "replaceFirst", tr("Change First Application"),
 settingsGeneral	settings.cpp pages->addWidget(page);
 replaceTag	edit_form.hpp class Form final : public QDialog {
 addField	edit_form.hpp setWindowTitle(title);

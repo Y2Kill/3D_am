@@ -14,10 +14,10 @@ To remove a translation, close am-gui and remove its `am_gui_<language>.qm` and 
 
 ## Layout
 
-Under **Panels**, choose how much space [Jobs](jobs.md) takes along the bottom of the window.
+Under **Panels → Use the full height for**, choose how much space [Jobs](jobs.md) takes along the bottom of the window.
 
-- **Navigation extends to bottom** gives the lower left corner to Navigation. It starts off.
-- **Side panels extend to bottom** gives the lower right corner to Preview, Files and Details. It starts on.
+- **Navigation** gives the lower left corner to Navigation. It starts off.
+- **Side panels** gives the lower right corner to Preview, Files and Details. It starts on.
 
 Clear both boxes for a full-width Jobs panel. Select both to keep Jobs under the catalog. **Apply** updates all workspaces immediately.
 

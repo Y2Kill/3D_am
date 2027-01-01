@@ -138,6 +138,7 @@ HelpWindow::Guide HelpWindow::readGuide(const QString& root, const QString& lang
   Guide result;
   QHash<QString, Page> pages;
   QStringList order;
+  QHash<QString, QString> sections;
   // Logical names stay relative to the English root for F1, search and history.
   // Read only the requested language and the English fallback.
   QMap<QString, QString> files;
@@ -172,22 +173,33 @@ HelpWindow::Guide HelpWindow::readGuide(const QString& root, const QString& lang
     const auto source = QString::fromUtf8(file.readAll());
     GuideDocument doc;
     doc.setMarkdown(source, markdown);
-    pages.insert(name, {name, doc.begin().text(), source, doc.toPlainText().simplified()});
+    pages.insert(name, {name, doc.begin().text(), source, doc.toPlainText().simplified(), {}});
     if (name != "gui/index.md") continue;
     order << name;
+    QString section;
     for (auto block = doc.begin(); block.isValid(); block = block.next()) {
+      if (block.blockFormat().headingLevel() == 2) section = block.text();
       for (auto it = block.begin(); !it.atEnd(); ++it) {
         const auto href = it.fragment().charFormat().anchorHref();
-        if (!href.isEmpty()) order << relativeTo(name, QUrl(href));
+        if (href.isEmpty()) continue;
+        const auto target = relativeTo(name, QUrl(href));
+        if (!order.contains(target)) {
+          order << target;
+          sections.insert(target, section);
+        }
       }
     }
   }
-  order.removeDuplicates();
-  for (const auto& path : order)
-    if (pages.contains(path)) result.pages.append(pages.take(path));
-  result.listed = result.pages.size();
-  // Keep unlisted pages searchable without changing the table of contents.
-  for (auto& page : pages) result.pages.append(page);
+  auto remaining = pages.keys();
+  remaining.sort();
+  for (const auto& path : remaining)
+    if (!order.contains(path)) order << path;
+  for (const auto& path : order) {
+    if (!pages.contains(path)) continue;
+    auto page = pages.take(path);
+    page.section = sections.value(path);
+    result.pages.append(page);
+  }
   return result;
 }
 
@@ -195,6 +207,7 @@ HelpWindow::HelpWindow(QWidget* parent, const QString& language) : QWidget(paren
   setWindowTitle(tr("Help"));
   resize(980, 680);
   auto* layout = new QVBoxLayout(this);
+  rules::applySpacing(layout);
   auto* row = new QHBoxLayout;
   back = new QPushButton(tr("Back"));
   forward = new QPushButton(tr("Forward"));
@@ -219,6 +232,10 @@ HelpWindow::HelpWindow(QWidget* parent, const QString& language) : QWidget(paren
   browser->setOpenLinks(false);
   browser->setOpenExternalLinks(false);
   browser->setPlainText(tr("Loading help…"));
+  contents->setMinimumWidth(contents->fontMetrics().horizontalAdvance(tr("Contents")) + 2 * rules::margin);
+  browser->setMinimumWidth(rules::questionWidth / 2);
+  browser->setMinimumHeight(browser->fontMetrics().height() * 10);
+  split->setChildrenCollapsible(false);
   split->addWidget(contents);
   split->addWidget(browser);
   split->setStretchFactor(1, 1);
@@ -265,9 +282,18 @@ HelpWindow::HelpWindow(QWidget* parent, const QString& language) : QWidget(paren
 void HelpWindow::filter() {
   contents->clear();
   const auto term = search->text().trimmed();
-  const auto count = term.isEmpty() ? guide.listed : guide.pages.size();
+  const auto count = guide.pages.size();
+  QString section;
   for (qsizetype i = 0; i < count; ++i) {
     const auto& page = guide.pages.at(i);
+    if (term.isEmpty() && !page.section.isEmpty() && page.section != section) {
+      section = page.section;
+      auto* heading = new QListWidgetItem(section, contents);
+      heading->setFlags(Qt::ItemIsEnabled);
+      auto font = contents->font();
+      font.setBold(true);
+      heading->setFont(font);
+    }
     auto label = page.title;
     if (!term.isEmpty()) {
       const auto at = page.text.indexOf(term, 0, Qt::CaseInsensitive);

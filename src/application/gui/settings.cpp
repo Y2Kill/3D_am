@@ -24,6 +24,10 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QEvent>
+#include <QKeyEvent>
+#include <QScrollBar>
+#include <QScreen>
+#include <QResizeEvent>
 #include <QHeaderView>
 #include <QKeySequenceEdit>
 #include <QLabel>
@@ -36,6 +40,39 @@
 #include <QVBoxLayout>
 
 namespace {
+// Keep the same controls and tab order when a row no longer fits.
+class SettingsDialog final : public QDialog {
+ public:
+  using QDialog::QDialog;
+  std::function<void(int)> arrange;
+  void resizeEvent(QResizeEvent* event) override {
+    if (arrange) arrange(event->size().width());
+    QDialog::resizeEvent(event);
+  }
+};
+
+class ShortcutSearch final : public QLineEdit {
+  bool event(QEvent* event) override {
+    if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
+      auto* key = static_cast<QKeyEvent*>(event);
+      const int k = key->key();
+      // AltGr arrives as Ctrl+Alt and types a character.
+      const bool typed = key->modifiers() == (Qt::ControlModifier | Qt::AltModifier) &&
+                         !key->text().isEmpty() && key->text().front().isPrint();
+      if (k == Qt::Key_Return || k == Qt::Key_Enter ||
+          ((k < Qt::Key_Shift || k > Qt::Key_ScrollLock) && !typed &&
+           (key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier) ||
+            (k >= Qt::Key_F2 && k <= Qt::Key_F35)))) {
+        if (event->type() == QEvent::KeyPress && k != Qt::Key_Return && k != Qt::Key_Enter)
+          setText(QKeySequence(key->keyCombination()).toString(QKeySequence::NativeText));
+        key->accept();
+        return true;
+      }
+    }
+    return QLineEdit::event(event);
+  }
+};
+
 class AppearancePage final : public QWidget {
   Q_OBJECT
 public:
@@ -67,20 +104,22 @@ public:
     language->setCurrentIndex(index >= 0 ? index : language->findData("en"));
     language->setEnabled(editable);
     form->addRow(tr("&Language"), language);
-    form->addRow(QString(), new QLabel(restartHint(), this));
+    sections->addWidget(new QLabel(tr("A new language is used after you restart the program."), this));
     rules::addSection(sections, tr("Panels"));
     auto* layoutGroup = new QWidget(this);
     layoutGroup->setObjectName("dockLayout");
     layoutGroup->setEnabled(editable);
     auto* layout = new QVBoxLayout(layoutGroup);
     rules::applySpacing(layout, 0);
-    navigation = new QCheckBox(tr("Navigation extends to bottom"), layoutGroup);
+    navigation = new QCheckBox(tr("Navigation"), layoutGroup);
     navigation->setChecked(config.data.navigation_to_bottom);
     layout->addWidget(navigation);
-    panels = new QCheckBox(tr("Side panels extend to bottom"), layoutGroup);
+    panels = new QCheckBox(tr("Side panels"), layoutGroup);
     panels->setChecked(config.data.side_panels_to_bottom);
     layout->addWidget(panels);
-    sections->addWidget(layoutGroup);
+    auto* panelsForm = new QFormLayout;
+    panelsForm->addRow(tr("Use the full height for"), layoutGroup);
+    sections->addLayout(panelsForm);
     rules::addSection(sections, tr("Hints"));
     tips = new QCheckBox(tr("Show tooltips"), this);
     tips->setObjectName("showTooltips");
@@ -106,44 +145,50 @@ public:
   CatalogPage(const Catalog& catalog, const app::UserConfig& config, bool editable)
       : fields(catalog.cardFields()), tags(catalog.tagsVisible()) {
     setWindowTitle(tr("Catalog"));
-    auto* row = new QHBoxLayout(this);
-    rules::applySpacing(row);
-    auto* controls = new QGridLayout;
-    row->addLayout(controls);
-    auto* group = new QGroupBox(tr("Thumbnail sizes"), this);
+    auto* controls = new QVBoxLayout(this);
+    rules::applySpacing(controls);
+    cards = new QGridLayout;
+    controls->addLayout(cards);
+    cards->setColumnStretch(0, 1);
+    auto* group = new QWidget;
     group->setObjectName("thumbnailSizes");
-    controls->addWidget(group, 0, 0);
-    auto* form = new QFormLayout(group);
+    cards->addWidget(group, 0, 0);
+    auto* top = new QVBoxLayout(group);
+    rules::applySpacing(top, 0);
+    rules::addSection(top, tr("Cards"));
+    auto sizes = [&](QVBoxLayout* parent, QBoxLayout*& line) {
+      line = new QBoxLayout(QBoxLayout::LeftToRight);
+      parent->addLayout(line);
+      line->addWidget(new QLabel(tr("Small, medium, large")), 1);
+      auto* fieldsRow = new QHBoxLayout;
+      line->addLayout(fieldsRow);
+      return fieldsRow;
+    };
+    auto* form = sizes(top, thumbnails);
     const QStringList names{tr("&Small"), tr("&Medium"), tr("&Large")};
     for (int i = 0; i < 3; ++i) {
       auto* spin = boxes[i] = new QSpinBox(group);
       spin->setRange(app::min_thumbnail, app::max_thumbnail);
-      spin->setSuffix(tr(" px"));
       spin->setValue(config.thumbnail_sizes[i]);
-      form->addRow(names[i], spin);
+      spin->setAccessibleName(tr("Card size: %1").arg(QString(names[i]).remove('&')));
+      form->addWidget(spin);
       connect(spin, &QSpinBox::valueChanged, this, [this, i] {
         selected = i;
         updatePreview();
       });
     }
     error = new QLabel(tr("Use increasing sizes."), group);
-    form->addRow(error);
-    auto* reset = new QPushButton(tr("Restore defaults"), group);
-    reset->setAutoDefault(false);
-    form->addRow(reset);
-    connect(reset, &QPushButton::clicked, this, [this] {
-      for (int i = 0; i < 3; ++i) boxes[i]->setValue(app::default_thumbnail_sizes[i]);
-      selected = 1;
-      updatePreview();
-    });
-
-    auto* options = new QGroupBox(tr("Card fields"), this);
-    controls->addWidget(options, 1, 0, 1, 2);
-    auto* grid = new QGridLayout(options);
+    form->addWidget(new QLabel(tr("px")));
+    top->addWidget(error);
+    auto* options = new QWidget;
+    top->addWidget(options);
+    grid = new QGridLayout(options);
+    rules::applySpacing(grid, 0);
     const auto check = [&](int n, QString text, bool app::CardFields::*field) {
       auto* box = new QCheckBox(text, options);
       box->setChecked(fields.*field);
-      grid->addWidget(box, n / 2, n % 2);
+      checks[n] = box;
+      grid->addWidget(box, 0, n, Qt::AlignLeft);
       connect(box, &QCheckBox::toggled, this, [this, field](bool on) {
         fields.*field = on;
         updatePreview();
@@ -154,37 +199,36 @@ public:
     check(1, tr("Formats"), &app::CardFields::formats);
     check(2, tr("File count"), &app::CardFields::file_count);
     check(3, tr("Size"), &app::CardFields::size);
-    cardTips = check(4, tr("Card tooltips"), &app::CardFields::tooltips);
+    cardTips = check(4, tr("Tooltips"), &app::CardFields::tooltips);
     cardTips->setObjectName("cardTooltips");
     explanation = new QLabel(tr("Enable Show tooltips in Appearance to use card tooltips."), options);
     explanation->setWordWrap(true);
-    grid->addWidget(explanation, 3, 0, 1, 2);
-    controls->setRowStretch(2, 1);
-    auto* rows = new QGroupBox(tr("Table row heights"), this);
+    top->addWidget(explanation);
+    cards->setRowStretch(2, 1);
+    auto* rows = new QWidget;
     rows->setObjectName("rowHeights");
-    controls->addWidget(rows, 0, 1);
-    auto* table = new QFormLayout(rows);
+    cards->addWidget(rows, 2, 0);
+    auto* rowSection = new QVBoxLayout(rows);
+    rules::applySpacing(rowSection, 0);
+    rowSection->addSpacing(0);
+    rules::addSection(rowSection, tr("Table rows"));
+    auto* table = sizes(rowSection, heightsLine);
     const auto labels = Catalog::heightLabels();
     heightBox = new QComboBox(rows);
     for (int i = 0; i < 3; ++i) {
       auto* spin = rowBoxes[i] = new QSpinBox(rows);
       spin->setRange(app::min_row_height, app::max_thumbnail);
-      spin->setSuffix(tr(" px"));
       spin->setValue(config.table_row_heights[i]);
-      table->addRow(labels[i], spin);
+      spin->setAccessibleName(tr("Row height: %1").arg(labels[i]));
+      table->addWidget(spin);
       heightBox->addItem(labels[i]);
       connect(spin, &QSpinBox::valueChanged, this, &CatalogPage::updateHeights);
     }
     rowError = new QLabel(tr("Use increasing heights from %1 to %2 px.")
                                .arg(app::min_row_height).arg(app::max_thumbnail), rows);
     rowError->setWordWrap(true);
-    table->addRow(rowError);
-    auto* resetRows = new QPushButton(tr("Restore defaults"), rows);
-    resetRows->setAutoDefault(false);
-    table->addRow(resetRows);
-    connect(resetRows, &QPushButton::clicked, this, [this] {
-      for (int i = 0; i < 3; ++i) rowBoxes[i]->setValue(app::table_heights[i]);
-    });
+    table->addWidget(new QLabel(tr("px")));
+    rowSection->addWidget(rowError);
     updateHeights();
     int index = heightBox->findData(catalog.rowHeight());
     if (index < 0) {
@@ -195,23 +239,38 @@ public:
       index = 3;
     }
     heightBox->setCurrentIndex(index);
-    table->addRow(tr("Table row &height"), heightBox);
-    auto* preview = new QGroupBox(tr("Card preview"), this);
-    auto* layout = new QVBoxLayout(preview);
-    sample = new QLabel(preview);
+    auto* use = new QHBoxLayout;
+    use->addWidget(new QLabel(tr("Use now")));
+    use->addStretch();
+    heightBox->setAccessibleName(tr("Use now"));
+    use->addWidget(heightBox);
+    rowSection->addLayout(use);
+    rowSection->addStretch();
+    sample = new QLabel;
     sample->setObjectName("sampleCard");
     sample->installEventFilter(this);
     sample->setAlignment(Qt::AlignCenter);
-    // Keep space for the default card when the previous page needed less height.
-    const auto card = Catalog::sampleCard(*this, app::default_thumbnail_sizes[1], fields, tags);
-    sample->setMinimumSize(card.deviceIndependentSize().toSize());
-    sample->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
-    layout->addWidget(sample);
-    auto* side = new QVBoxLayout;
-    row->addLayout(side, 1);
-    side->addWidget(preview, 1);
-    side->addWidget(previewSettings = new QGroupBox(tr("Preview")));
+    sample->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    const auto size = Catalog::sampleCard(*this, app::default_thumbnail_sizes[1], fields, tags)
+                          .deviceIndependentSize().toSize();
+    sample->setFixedSize(size);
+    cards->addWidget(sample, 0, 1, 3, 1, Qt::AlignTop);
+    rules::addSection(controls, tr("Preview"));
+    controls->addWidget(previewSettings = new QWidget);
     previewSettings->setObjectName("settingsPreview");
+    auto* reset = new QPushButton(tr("Restore Default Sizes"));
+    reset->setObjectName("restoreSizes");
+    reset->setToolTip(tr("Restore the default card sizes and table row heights."));
+    controls->addWidget(reset, 0, Qt::AlignLeft);
+    controls->addStretch();
+    connect(reset, &QPushButton::clicked, this, [this] {
+      for (int i = 0; i < 3; ++i) {
+        boxes[i]->setValue(app::default_thumbnail_sizes[i]);
+        rowBoxes[i]->setValue(app::table_heights[i]);
+      }
+      selected = 1;
+      updatePreview();
+    });
     updatePreview();
     setEnabled(editable);
   }
@@ -219,7 +278,23 @@ public:
   app::ThumbnailSizes values() const { return {boxes[0]->value(), boxes[1]->value(), boxes[2]->value()}; }
   app::RowHeights heights() const { return {rowBoxes[0]->value(), rowBoxes[1]->value(), rowBoxes[2]->value()}; }
   int rowHeight() const { return heightBox->currentData().toInt(); }
-  QGroupBox* previewSettings;
+  QWidget* previewSettings;
+  void arrange(int width) {
+    int wide = 0;
+    for (auto* check : checks) wide += check->sizeHint().width() + rules::gap;
+    const bool side = width >= wide + sample->width() + rules::gap;
+    cards->removeWidget(sample);
+    if (side) cards->addWidget(sample, 0, 1, 3, 1, Qt::AlignTop);
+    else cards->addWidget(sample, 1, 0, Qt::AlignLeft);
+    const int space = side ? width - sample->width() - rules::gap : width;
+    const int columns = space >= wide ? 5 : 2;
+    for (int i = 0; i < 5; ++i) grid->addWidget(checks[i], i / columns, i % columns, Qt::AlignLeft);
+    for (auto* line : {thumbnails, heightsLine}) {
+      const int need = line->itemAt(0)->sizeHint().width() + rules::gap + line->itemAt(1)->sizeHint().width();
+      line->setDirection(space < need ?
+                         QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    }
+  }
   app::CardFields fields;
 signals:
   void invalidInput(const QString&);
@@ -257,6 +332,10 @@ private:
       pixmap = pixmap.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     sample->setPixmap(pixmap);
   }
+  QGridLayout* cards;
+  QBoxLayout *thumbnails, *heightsLine;
+  QGridLayout* grid;
+  QCheckBox* checks[5]{};
   bool tags;
   int selected = 1;
   int legacyIndex = 0;
@@ -275,23 +354,38 @@ public:
     setWindowTitle(tr("Keyboard"));
     auto* layout = new QVBoxLayout(this);
     rules::applySpacing(layout);
-    rules::addSection(layout, tr("Keyboard shortcuts"));
+    search = new ShortcutSearch;
+    search->setObjectName("commandSearch");
+    search->setPlaceholderText(tr("Find a command or shortcut"));
+    search->setAccessibleName(search->placeholderText());
+    layout->addWidget(search);
     tree = new QTreeWidget(this);
     tree->setAccessibleName(tr("Command"));
     tree->setRootIsDecorated(false);
-    tree->setHeaderLabels({tr("Command"), tr("Shortcut"), tr("Source"), tr("Status")});
-    tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    tree->setHeaderLabels({tr("Command"), tr("Shortcut"), QString()});
+    tree->headerItem()->setData(2, Qt::AccessibleTextRole, tr("Status"));
+    tree->header()->setStretchLastSection(false);
+    tree->header()->setSectionResizeMode(QHeaderView::Stretch);
+    tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tree->setWordWrap(true);
+    empty = rules::emptyHint(tree->viewport(), tr("No matching commands"));
     layout->addWidget(tree);
     editor = new QKeySequenceEdit(this);
     editor->setAccessibleName(tr("Shortcut"));
     if (auto* line = editor->findChild<QLineEdit*>()) line->setAccessibleName(editor->accessibleName());
-    auto* row = new QHBoxLayout();
-    auto* assign = new QPushButton(tr("Assign"), this);
-    auto* reset = new QPushButton(tr("Reset"), this);
+    auto* row = new QHBoxLayout;
+    row->addWidget(new QLabel(tr("Shortcut")));
+    assign = new QPushButton(tr("Assign"), this);
+    reset = new QPushButton(tr("Reset"), this);
+    canEdit = editable;
     row->addWidget(editor, 1);
-    row->addWidget(assign);
-    row->addWidget(reset);
-    layout->addLayout(row);
+    auto* actions = new QHBoxLayout;
+    actions->addWidget(assign);
+    actions->addWidget(reset);
+    editRow = new QBoxLayout(QBoxLayout::LeftToRight);
+    editRow->addLayout(row, 1);
+    editRow->addLayout(actions);
+    layout->addLayout(editRow);
     editor->setEnabled(editable);
     assign->setEnabled(editable);
     reset->setEnabled(editable);
@@ -301,7 +395,11 @@ public:
       auto* item = new QTreeWidgetItem(tree, {commandPath(*command, table)});
       item->setData(0, Qt::UserRole, QString::fromStdString(command->id));
     }
-    connect(tree, &QTreeWidget::currentItemChanged, this, &KeyboardPage::refreshKeys);
+    tree->sortItems(0, Qt::AscendingOrder);  // By menu, as shown.
+    connect(tree, &QTreeWidget::currentItemChanged, this, [this] {
+      if (auto* current = tree->currentItem()) editor->setKeySequence(QKeySequence(current->text(1)));
+    });
+    connect(search, &QLineEdit::textChanged, this, &KeyboardPage::filter);
     connect(assign, &QPushButton::clicked, this, [this] {
       keys[id(tree->currentItem())] = editor->keySequence().toString(QKeySequence::PortableText).toStdString();
       refreshKeys();
@@ -312,7 +410,11 @@ public:
       refreshKeys();
       emit bindingsChanged();
     });
-    tree->setCurrentItem(tree->topLevelItem(0));
+    refreshKeys();
+  }
+  void arrange(int width) {
+    editRow->setDirection(width < editRow->itemAt(0)->sizeHint().width() +
+        editRow->itemAt(1)->sizeHint().width() + rules::gap ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
   }
 
   std::map<std::string, std::string> keys;
@@ -326,13 +428,55 @@ private:
     for (int i = 0; i < tree->topLevelItemCount(); ++i) {
       auto* item = tree->topLevelItem(i);
       const auto& key = bindings.at(id(item));
-      item->setText(1, key.effective.toString(QKeySequence::NativeText));
-      item->setText(2, key.custom ? tr("User") : tr("Default"));
-      item->setText(3, key.conflict ? tr("Conflict: %1").arg(key.assigned.toString()) : QString());
-      item->setIcon(3, key.conflict ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
+      const auto shortcut = key.assigned.toString(QKeySequence::NativeText);
+      item->setText(1, shortcut);
+      QStringList others;
+      if (!key.assigned.isEmpty()) {
+        for (int j = 0; j < tree->topLevelItemCount(); ++j) {
+          auto* peer = tree->topLevelItem(j);
+          if (peer == item) continue;
+          const auto& other = bindings.at(id(peer));
+          if (other.assigned != key.assigned) continue;
+          const auto name = peer->text(0).section(" / ", -1);
+          if (!other.effective.isEmpty()) others.prepend(name);
+          else others.append(name);
+        }
+      }
+      auto status = key.custom ? tr("Changed") : QString();
+      if (!others.isEmpty()) {
+        auto name = others.first();
+        if (others.size() > 1) name = tr("%1 and %2 more").arg(name).arg(others.size() - 1);
+        status = (key.conflict ? tr("Not active. Used by %1") : tr("Also used by %1")).arg(name);
+      }
+      item->setText(2, status);
+      item->setIcon(2, key.conflict ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
+      item->setToolTip(0, item->text(0));
+      item->setToolTip(1, shortcut);
+      item->setToolTip(2, others.isEmpty() ? status : others.join("\n"));
     }
-    if (auto* item = tree->currentItem()) editor->setKeySequence(bindings.at(id(item)).assigned);
+    filter();
   }
+  void filter() {
+    const auto query = search->text().trimmed();
+    QTreeWidgetItem* first = nullptr;
+    for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+      auto* item = tree->topLevelItem(i);
+      const bool match = item->text(0).contains(query, Qt::CaseInsensitive) ||
+                         item->text(1).contains(query, Qt::CaseInsensitive);
+      item->setHidden(!match);
+      if (match && !first) first = item;
+    }
+    if (!tree->currentItem() || tree->currentItem()->isHidden()) tree->setCurrentItem(first);
+    empty->setVisible(!first);
+    for (auto* w : {assign, reset}) w->setEnabled(canEdit && first);
+    editor->setEnabled(canEdit && first);
+    editor->setKeySequence(first ? QKeySequence(tree->currentItem()->text(1)) : QKeySequence());
+  }
+  QLineEdit* search;
+  QLabel* empty;
+  QPushButton *assign, *reset;
+  bool canEdit;
+  QBoxLayout* editRow;
   const am::automation::CommandRegistry& commands;
   QTreeWidget* tree;
   QKeySequenceEdit* editor;
@@ -340,7 +484,7 @@ private:
 }  // namespace
 
 void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
-  QDialog dialog(this);
+  SettingsDialog dialog(this);
   dialog.setObjectName("settingsDialog");
   dialog.setWindowTitle(tr("Settings"));
   auto* layout = new QVBoxLayout(&dialog);
@@ -370,9 +514,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   const bool keysEditable = !options.safe && config.canSave(File::keybindings);
   const QList<QAction*> themes{actions.at("theme.system"), actions.at("theme.light"), actions.at("theme.dark")};
   auto* appearance = new AppearancePage(config, appearanceEditable, options.safe, themes);
-  addPage(appearance, "settingsAppearance");
   auto* catalogPage = new CatalogPage(*catalog, config.data, appearanceEditable);
-  addPage(catalogPage, "settingsCatalog");
   connect(catalogPage, &CatalogPage::invalidInput, this, [this](const QString& text) {
     recordMessage(text, am::log::Level::warning);
   });
@@ -383,6 +525,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   auto* preview = catalogPage->previewSettings;
   preview->setEnabled(appearanceEditable);
   auto* form = new QFormLayout(preview);
+  form->setContentsMargins(0, 0, 0, 0);
   auto* background = new QComboBox;
   background->addItem(tr("Theme"), "theme");
   background->addItem(tr("Dark"), "dark");
@@ -390,11 +533,10 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   background->addItem(tr("Checkerboard"), "checkerboard");
   background->setCurrentIndex(background->findData(QString::fromStdString(current.preview_background)));
   form->addRow(tr("Background"), background);
-  auto* fit = new QCheckBox(tr("Fit by default"));
+  auto* fit = new QCheckBox(tr("Fit images to the panel"));
   fit->setChecked(current.preview_fit);
   form->addRow(fit);
   auto* shortcuts = new KeyboardPage(config, keysEditable, catalog->isTable(), commands);
-  addPage(shortcuts, "settingsKeyboard");
   auto* general = new QWidget;
   general->setWindowTitle(tr("General"));
   auto* sections = new QVBoxLayout(general);
@@ -422,15 +564,31 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   auto* days = new QSpinBox;
   days->setObjectName("jobHistoryDays");
   days->setAccessibleName(tr("Job history"));
-  days->setRange(0, std::numeric_limits<int>::max());
-  days->setSuffix(tr(" days"));
-  days->setSpecialValueText(tr("Keep all"));
-  days->setValue(config.data.job_history_days);
+  days->setRange(1, std::numeric_limits<int>::max());
+  auto* duration = new QComboBox;
+  duration->setObjectName("jobRetention");
+  duration->addItems({tr("For"), tr("Always")});
+  duration->setEnabled(appearanceEditable);
+  duration->setCurrentIndex(config.data.job_history_days ? 0 : 1);
+  days->setValue(config.data.job_history_days ? config.data.job_history_days : app::UserConfig{}.job_history_days);
   days->setEnabled(appearanceEditable);
-  history->addRow(tr("Keep finished jobs"), days);
-  auto* retention = new QLabel(tr("Set to zero to keep all jobs. Imports and errors are always kept."));
+  auto* length = new QHBoxLayout;
+  length->addWidget(duration);
+  length->addWidget(days);
+  length->addStretch();
+  auto updateDays = [=] {
+    days->setVisible(!duration->currentIndex());
+    days->setSuffix(days->value() == 1 ? tr(" day") : tr(" days"));
+  };
+  updateDays();
+  connect(duration, &QComboBox::currentIndexChanged, days, updateDays);
+  connect(days, &QSpinBox::valueChanged, days, updateDays);
+  auto keepDays = [=] { return duration->currentIndex() ? 0 : days->value(); };
+  duration->setAccessibleName(tr("Keep finished jobs"));
+  history->addRow(tr("Keep finished jobs"), length);
+  auto* retention = new QLabel(tr("Imports and failed jobs are never removed automatically."));
   retention->setWordWrap(true);
-  history->addRow(QString(), retention);
+  history->addRow(retention);
   rules::addSection(sections, tr("Diagnostic log"));
   auto* logging = new QFormLayout;
   rules::applySpacing(logging, 0);
@@ -440,7 +598,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   enabled->setChecked(config.data.logging_enabled);
   enabled->setEnabled(appearanceEditable && !options.noLog && options.logDir.isEmpty());
   logging->addRow(enabled);
-  auto* detailed = new QCheckBox(tr("Detailed log (debug)"));
+  auto* detailed = new QCheckBox(tr("Include details for troubleshooting"));
   detailed->setObjectName("loggingDetailed");
   detailed->setChecked(config.data.logging_detailed);
   auto updateLevel = [=, this] {
@@ -459,7 +617,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   folder->setAccessibleName(tr("Log folder"));
   auto* folderRow = new QHBoxLayout;
   folderRow->addWidget(folder, 1);
-  logging->addRow(tr("Log folder"), folderRow);
+  logging->addRow(folderRow);
   auto* open = new QPushButton(tr("Open Folder"));
   open->setEnabled(!logDirectory.isEmpty());
   connect(open, &QPushButton::clicked, this, [this] {
@@ -468,16 +626,13 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   });
   folderRow->addWidget(open);
   sections->addStretch();
-  addPage(general, "settingsGeneral");
 
   const bool programsEditable = !options.safe && config.canSave(File::applications);
   auto* applications = new programs::Page(this, programsEditable);
-  addPage(applications,"settingsApplications");
   auto* libraries = new QWidget;
   libraries->setWindowTitle(tr("Libraries"));
   auto* libraryLayout = new QVBoxLayout(libraries);
   rules::applySpacing(libraryLayout);
-  rules::addSection(libraryLayout, tr("Startup and order"));
   auto* start = new QComboBox;
   start->setObjectName("startupLibrary");
   start->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -503,7 +658,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     return control;
   };
   auto* add = button(tr("Connect…"), "connectLibrary");
-  auto* remove = button(tr("Disconnect"), "disconnectLibrary");
+  auto* remove = button(tr("Disconnect…"), "disconnectLibrary");
   auto* up = button(tr("Move Up"), "libraryUp");
   auto* down = button(tr("Move Down"), "libraryDown");
   controls->addStretch();
@@ -536,6 +691,13 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
       if (id == libraryId) name = tr("%1 (current)").arg(name);
       else if (auto reason = connections->reason(ref.library_id); !reason.isEmpty()) name += " — " + reason;
       auto* row = new QListWidgetItem(name + "\n" + QDir::toNativeSeparators(path), list);
+      if (id == libraryId) {
+        auto font = list->font();
+        font.setBold(true);
+        row->setFont(font);
+      }
+      if (id != libraryId && !connections->reason(ref.library_id).isEmpty())
+        row->setIcon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
       row->setData(Qt::UserRole, id);
       row->setToolTip(row->text());
       if (selected == id) list->setCurrentItem(row);
@@ -560,22 +722,49 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     });
   }
   populate();
+  addPage(general, "settingsGeneral");
+  addPage(appearance, "settingsAppearance");
+  addPage(catalogPage, "settingsCatalog");
   addPage(libraries, "settingsLibraries");
+  addPage(applications, "settingsApplications");
+  addPage(shortcuts, "settingsKeyboard");
   for (auto* layoutForm : pages->findChildren<QFormLayout*>())
     layoutForm->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
   for (auto* control : pages->findChildren<QPushButton*>())
     control->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
   start->setMinimumContentsLength(int(tr("Last current library").size()));
   start->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-  // Other settings pages can request more space than a small display provides.
-  const auto fitPage = [pages] {
-    pages->setMinimumSize(pages->currentWidget()->minimumSizeHint());
-    pages->window()->layout()->activate();
+  const int navWidth = navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height();
+  const int reserve = 2 * rules::margin + QScrollBar(Qt::Vertical).sizeHint().width();
+  const auto wideRow = [](QBoxLayout* line) {
+    int width = 0;
+    for (int i = 0; i < line->count(); ++i)
+      width += line->itemAt(i)->sizeHint().width() + rules::gap;
+    return width;
   };
-  connect(pages, &QStackedWidget::currentChanged, pages, fitPage);
-  navigation->setFixedWidth(navigation->sizeHintForColumn(0) + 2 * navigation->fontMetrics().height());
-  navigation->setCurrentRow(previewPage ? pages->indexOf(catalogPage) : keyboard ? pages->indexOf(shortcuts) : pages->indexOf(appearance));
-  fitPage();  // The first page is already current when the signal is connected.
+  const int libraryWidth = wideRow(controls);
+  auto* programs = applications->findChild<QHBoxLayout*>("programControls");
+  const int programWidth = programs ? wideRow(programs) : 0;
+  const int threshold = reserve + navWidth + rules::margin +
+      std::max({libraryWidth, programWidth, askTrash->sizeHint().width(), rules::formWidth});
+  dialog.arrange = [=](int width) {
+    const bool narrow = width < threshold;
+    const int space = width - reserve - (narrow ? 0 : navWidth + rules::margin);
+    body->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    navigation->setMinimumSize(0, 0);
+    navigation->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    if (narrow) navigation->setFixedHeight(3 * navigation->sizeHintForRow(0) + 2 * navigation->frameWidth());
+    else navigation->setFixedWidth(navWidth);
+    controls->setDirection(space < libraryWidth ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    if (programs) programs->setDirection(space < programWidth ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    for (auto* formLayout : pages->findChildren<QFormLayout*>())
+      formLayout->setRowWrapPolicy(narrow ? QFormLayout::WrapLongRows : QFormLayout::DontWrapRows);
+    catalogPage->arrange(space);
+    shortcuts->arrange(space);
+  };
+  dialog.arrange(qMin(rules::workWidth, screen()->availableGeometry().width()));
+  navigation->setCurrentRow(previewPage ? pages->indexOf(catalogPage) :
+                            keyboard ? pages->indexOf(shortcuts) : lastSettingsPage);
   using Box = QDialogButtonBox;
   auto* buttons = new Box(Box::Ok | Box::Cancel | Box::Apply, &dialog);
   layout->addWidget(buttons);
@@ -585,7 +774,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     const bool dirty = appearanceEditable &&
         (appearance->selectedTheme() != config.data.theme || timing->currentData().toString().toStdString() != config.data.write_changes ||
          start->currentData().toString().toStdString() != config.data.startup_library ||
-         days->value() != config.data.job_history_days ||
+         keepDays() != config.data.job_history_days ||
          enabled->isChecked() != config.data.logging_enabled ||
          detailed->isChecked() != config.data.logging_detailed ||
          appearance->selectedLanguage() != config.data.language ||
@@ -605,8 +794,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   const auto commit = [&] {
     if (appearanceEditable) {
       config.data.startup_library = start->currentData().toString().toStdString();
-      config.data.job_history_days = days->value();
-      jobsWindow->retentionChanged(days->value());
+      config.data.job_history_days = keepDays();
+      jobsWindow->retentionChanged(keepDays());
       if (enabled->isChecked() != config.data.logging_enabled || detailed->isChecked() != config.data.logging_detailed) {
         config.data.logging_enabled = enabled->isChecked();
         config.data.logging_detailed = detailed->isChecked();
@@ -669,9 +858,18 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   connect(&dialog, &QDialog::accepted, buttons, commit);
   connect(buttons, &Box::rejected, &dialog, &QDialog::reject);
   logging->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+  for (auto* control : dialog.findChildren<QPushButton*>()) control->setAutoDefault(false);
+  for (auto* label : pages->findChildren<QLabel*>())
+    if (!label->text().isEmpty() && !label->parentWidget()->inherits("QLineEdit")) label->setWordWrap(true);
+  pages->setMinimumWidth(qMin(rules::formWidth, qMax(askTrash->sizeHint().width(), buttons->sizeHint().width())));
+  // fitContent keeps the footer outside the scrolling form. Its minimum
+  // reserves space for the page even when the vertical bar appears.
+  buttons->setMinimumWidth(pages->minimumWidth() + QScrollBar(Qt::Vertical).sizeHint().width());
   rules::sizeToContents(dialog, rules::workWidth);
   if (previewPage) background->setFocus();
+  else navigation->setFocus();
   dialog.exec();
+  lastSettingsPage = navigation->currentRow();
 }
 
 #include "settings.moc"

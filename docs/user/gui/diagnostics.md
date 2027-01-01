@@ -2,10 +2,12 @@
 
 ## General
 
-Under **Job history**, set **Keep finished jobs** to choose how long to keep completed jobs. Select **Keep all** at zero days. See [History and removal](jobs.md#history-and-removal).
+Settings opens on General the first time and remembers the last page for this session. On narrow screens the page list moves above the controls.
+
+Under **Job history**, set **Keep finished jobs** to choose how long to keep completed jobs. Choose **For** and a number of days, or **Always** to keep all jobs. See [History and removal](jobs.md#history-and-removal).
 
 Open **File → Settings… → General**. **Write diagnostic log** starts enabled.
-Select **Detailed log (debug)** to include catalog query times, draft queue changes,
+Select **Include details for troubleshooting** to include catalog query times, draft queue changes,
 workspace actions and settings changes. Choose **Apply** to change logging immediately.
 **Open Folder** opens the displayed log directory.
 
@@ -33,7 +35,7 @@ New [sources](details.md#sources) start as **Telegram channel**. The app remembe
 ## Message History
 
 Choose **Help → Message History…** to see up to 500 recent messages in this session.
-The list shows local time, severity and text. It updates while you work, even when
+The newest messages appear first. Each row shows local time, a severity icon and the message. **Copy** includes the severity as a word. It updates while you work, even when
 file logging is off. Select one or more rows and choose **Copy**. With no selection,
 **Copy** copies the entire list. Copied messages may contain private information.
 
@@ -51,7 +53,7 @@ Choose **Help → Export Diagnostics…** to review a local ZIP before you save 
 AM sends nothing automatically. Anyone can read attachments to a public issue.
 Keep the ZIP private.
 
-**Program logs** starts at **Last 7 days**. Choose **Last 24 hours**, **All** or
+**Logs from** starts at **Last 7 days**. Choose **Last 24 hours**, **All** or
 **None** to change the range. The time ranges count back from each refresh.
 Entries without a usable time appear only with **All**. Damaged lines are skipped.
 The counts in `diagnostics.json` include dropped lines. A log with no matching
@@ -65,7 +67,7 @@ contains only `diagnostics.json`, including system information.
 
 Changing a choice prepares a fresh preview. Choose **Refresh** after reproducing
 a problem or switching libraries. If the library changes while its summary is
-selected, the old preview stays visible and **Save** waits for a refresh.
+selected, the old preview stays visible and **Save ZIP…** waits for a refresh.
 
 Select a file on the left to read it. Use **Ctrl+F** to search the whole file.
 Search is case-sensitive. Press **Enter** or **Next** to move to the next match.
@@ -73,8 +75,6 @@ Select lines with the mouse or **Shift** and the arrow keys. **Copy** or **Ctrl+
 copies the selected lines. AM masks paths, names and free text. IDs, times,
 file extensions and system details remain. Check the text before sharing it.
 
-Choose **Browse…** or enter the full path to a new local ZIP file. **Save** writes
-exactly the previewed files, even if the logs have changed. Existing files are
-never replaced. Check any warnings and choose **Open Folder** to locate the ZIP.
+Choose **Save ZIP…** and select a local file. The suggested name includes today’s date. Cancel to keep reviewing. Confirm replacement only if you want to overwrite the selected ZIP. Choose a location outside library and log folders. If the destination changes before replacement, choose it again. AM writes exactly the previewed files, even if the logs have changed. Check any warnings and choose **Open Folder** to locate the ZIP.
 **Close** cancels preparation. If saving has already started, it finishes in the
 background.

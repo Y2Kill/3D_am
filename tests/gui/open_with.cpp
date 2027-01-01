@@ -1,3 +1,4 @@
+#include "window_rules.hpp"
 #include "window.hpp"
 #include "catalog.hpp"
 #include "search.hpp"
@@ -168,6 +169,29 @@ void checkApplicationPage() {
       {"Mesh Editor","C:/Demo/Mesh Editor/mesh.exe",{"stl","obj"}},
       {"Resin Slicer","C:/Demo/Resin/resin.exe",{"lys"}}};
   };
+  {
+    app::Applications draft;
+    draft.programs.push_back({"one", "First", "/demo/first"});
+    draft.programs.push_back({"two", "Second", "/demo/second"});
+    draft.assignments["obj"] = {"one", "two"};
+    programs::Types types(nullptr, draft, "one");
+    types.show();
+    auto* tree = types.findChild<QTreeWidget*>();
+    auto* item = tree->topLevelItem(0);
+    QCOMPARE(item->text(0), "OBJ");
+    QTest::keyClick(tree, Qt::Key_Space);
+    QCOMPARE(item->text(1), "Second");
+    auto* edit = types.findChild<QLineEdit*>();
+    edit->setFocus();
+    QTest::keyClicks(edit, "customtype");
+    for (auto* button : types.findChildren<QPushButton*>())
+      if (button->text() == "Add") QTest::keyClick(button, Qt::Key_Space);
+    QCOMPARE(tree->currentItem()->text(0), "CUSTOMTYPE");
+    QCOMPARE(tree->currentItem()->checkState(1), Qt::Checked);
+    QTest::keyClick(&types, Qt::Key_Escape);
+    QCOMPARE(draft.assignments.size(), 1u);
+    QCOMPARE(draft.assignments.at("obj").front(), std::string("one"));
+  }
   MainWindow w(options);
   w.show();
   QTRY_VERIFY_WITH_TIMEOUT(w.ready(),90000);
@@ -202,7 +226,7 @@ void checkApplicationPage() {
       page->findChild<QPushButton*>("findInstalled")->click();
       QCOMPARE(page->data.programs.size(),3u);
       auto* table = page->findChild<QTreeWidget*>();
-      QVERIFY(table->itemWidget(table->topLevelItem(2),2));
+      QVERIFY(table->itemWidget(table->topLevelItem(2),1));
       // Model two available test executables and one missing entry. Display only synthetic locations.
       for (int i = 0; i < 2; ++i) page->data.programs[i].path = QCoreApplication::applicationFilePath().toStdString();
       table->setCurrentItem(table->topLevelItem(1));
@@ -212,13 +236,24 @@ void checkApplicationPage() {
         auto* list = types->findChild<QTreeWidget*>();
         auto* obj = list->findItems("OBJ",Qt::MatchExactly).value(0);
         QVERIFY(obj);
-        obj->setCheckState(1,Qt::Checked);
+        list->setCurrentItem(obj, 0);
+        if (obj->checkState(0) == Qt::Unchecked) QTest::keyClick(list, Qt::Key_Space);
+        if (!obj->text(1).isEmpty()) {
+          list->setCurrentItem(obj, 1);
+          QTimer::singleShot(0, types, [] {
+            auto* question = qobject_cast<rules::Question*>(QApplication::activeModalWidget());
+            QVERIFY(question);
+            QTest::keyClick(question->primary, Qt::Key_Space);
+          });
+          QTest::keyClick(list, Qt::Key_Space);
+        }
+        QCOMPARE(obj->checkState(1), Qt::Checked);
         types->accept();
       });
       page->findChild<QPushButton*>("fileTypes")->click();
       for (int i = 0; i < 2; ++i)
-        table->topLevelItem(i)->setText(2,QDir::toNativeSeparators(options.programHooks.search({},{}).at(i).path));
-      table->resizeColumnToContents(2);
+        table->topLevelItem(i)->setText(0, table->topLevelItem(i)->text(0).section('\n', 0, 0) +
+            "\n" + QDir::toNativeSeparators(options.programHooks.search({},{}).at(i).path));
 #ifndef Q_OS_WIN
       page->data.programs[2].path = "/Demo/Resin/resin";
 #endif

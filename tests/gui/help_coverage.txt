@@ -33,7 +33,7 @@ navigation|Navigation|navigation view.navigation context-Tags context-Categories
 search|Search|search.focus search.save search.copy search.rename search.set search.remove search.formats saveSearch renameSearch deleteSearch
 builder|Build query|builder groupMenu search.build
 palette|Command Palette|palette tools.palette
-applications|Applications|settingsApplications applicationPicker applicationTypes
+applications|Applications|settingsApplications applicationPicker applicationTypes replaceFirst
 keyboard|Keyboard|settingsKeyboard tools.shortcuts
 diagnostics|Message History|history help.history settingsGeneral
 diagnostics|Feedback|helpMenu help.bug help.feature help.copyReport

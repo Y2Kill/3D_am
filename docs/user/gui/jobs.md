@@ -81,7 +81,7 @@ Manually paused jobs wait for **Resume**. Questions still require an answer. Per
 
 ## History and removal
 
-Under **File → Settings… → General**, set **Keep finished jobs** to a number of days. The default is 30 days. Set it to zero for **Keep all**. Automatic cleanup runs when the library is opened for writing during a session. Failed jobs and jobs with individual errors stay until you remove them.
+Under **File → Settings… → General**, set **Keep finished jobs** to a number of days. The default is 30 days. Choose **Always** to turn off automatic cleanup. Automatic cleanup runs when the library is opened for writing during a session. Failed jobs and jobs with individual errors stay until you remove them.
 
 **Clear Finished…** shows a count before removing successful and cancelled jobs early. Imports and jobs with errors are kept. **More → Remove from History…** removes a finished job and its children. Saved Assets and files stay in place.
 

@@ -21,6 +21,9 @@
 #include <QFileDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QApplication>
+#include <QClipboard>
+#include <QFormLayout>
 #include <QUrl>
 #include <QLabel>
 
@@ -153,41 +156,118 @@ void MainWindow::libraryProperties(const std::string& id) {
   auto it = std::ranges::find(list, id, &Ref::library_id);
   if (it == list.end()) return;
   const auto ref = *it;
-  auto* box = new QMessageBox(QMessageBox::Information, tr("Library Properties"), title(ref),
-                              QMessageBox::Ok, this);
-  box->setTextFormat(Qt::PlainText);
+  auto* box = new QDialog(this);
+  box->setWindowTitle(tr("Library Properties"));
   box->setAttribute(Qt::WA_DeleteOnClose);
   box->setObjectName("libraryProperties");
-  box->setInformativeText(folder(ref) + "\n" + tr("Reading…"));
+  auto* layout = new QVBoxLayout(box);
+  rules::applySpacing(layout);
+  auto* form = new QFormLayout;
+  form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+  layout->addLayout(form);
+  form->setContentsMargins(0, 0, 0, 0);
+  auto field = [&](QString caption, QString text = {}) {
+    auto* label = new QLabel;
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    label->setText(text);
+    label->setAccessibleName(caption);
+    form->addRow(caption, label);
+    return label;
+  };
+  field(tr("Name"), title(ref));
+  auto* row = new QHBoxLayout;
+  auto* path = new QLineEdit(QDir::toNativeSeparators(folder(ref)));
+  path->setReadOnly(true);
+  path->setAccessibleName(tr("Folder"));
+  rules::displayPath(path);
+  row->addWidget(path);
+  auto* show = new QPushButton(tr("Show in Folder"));
+  show->setEnabled(false);
+  connect(show, &QPushButton::clicked, box, [ref] { QDesktopServices::openUrl(QUrl::fromLocalFile(folder(ref))); });
+  row->addWidget(show);
+  form->addRow(tr("Folder"), row);
+  auto* assets = field(tr("Assets"));
+  auto* size = field(tr("Size on disk"), tr("Calculating…"));
+  size->setObjectName("librarySize");
+  auto* drive = field(tr("Drive"));
+  auto* access = field(tr("Access"));
+  access->setObjectName("libraryAccess");
+  auto* versions = field(tr("Versions"));
+  for (auto* w : {static_cast<QWidget*>(versions), form->labelForField(versions)})
+    w->setForegroundRole(QPalette::PlaceholderText);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+  auto* copy = buttons->addButton(tr("Copy"), QDialogButtonBox::ActionRole);
+  copy->setObjectName("copyProperties");
+  buttons->setMinimumWidth(rules::questionWidth - 2 * rules::margin);
+  copy->setEnabled(false);
+  copy->setToolTip(tr("Copy details without the library name or folder."));
+  layout->addWidget(buttons);
+  show->setAutoDefault(false);
+  copy->setAutoDefault(false);
+  buttons->button(QDialogButtonBox::Close)->setDefault(true);
+  buttons->button(QDialogButtonBox::Close)->setFocus();
+  connect(buttons, &QDialogButtonBox::rejected, box, &QDialog::reject);
+  connect(copy, &QPushButton::clicked, box, [=] {
+    QStringList lines;
+    for (auto* label : {assets, size, drive, access, versions}) {
+      if (!label->isVisible() || (label == size && !size->property("complete").toBool())) continue;
+      lines << label->accessibleName() + ": " + label->text();
+    }
+    QApplication::clipboard()->setText(lines.join('\n'));
+  });
+  auto unavailable = [=](QString reason) {
+    for (auto* label : {assets, size, drive, versions}) form->setRowVisible(label, false);
+    access->setText(reason);
+    copy->setEnabled(true);
+    rules::sizeToContents(*box);
+  };
+  std::stop_source cancel;
+  connect(box, &QDialog::finished, box, [cancel]() mutable { cancel.request_stop(); });
+  const auto token = cancel.get_token();
+  rules::sizeToContents(*box);
   box->open();
-  diagnosticWorker.start([this, target = QPointer<QMessageBox>(box), ref] {
-    auto info = app::inspect_library(ref.path);
-    qint64 size = 0;
+  if (id != libraryId.toStdString() && !connections->reason(id).isEmpty())
+    return unavailable(connections->reason(id));
+  diagnosticWorker.start([=, this, target = QPointer<QDialog>(box)] {
+    const auto info = app::inspect_library(ref.path);
+    const bool valid = info && info->value.at("library_id") == ref.library_id;
+    QMetaObject::invokeMethod(this, [=, this] {
+      if (!target || token.stop_requested()) return;
+      if (!valid) return unavailable(info ? guiMessage("am.query.wrong_library") : guiMessage(info.error().message_id));
+      const auto& doc = info->value;
+      const auto& db = doc.at("databases");
+      const auto& caps = doc.at("capabilities");
+      const auto why = doc.value("write_unavailable_reason", "");
+      auto value = [](const auto& v) { return v.is_null() ? QStringLiteral("—") : QString::fromStdString(v.dump()); };
+      assets->setText(value(doc.at("indexed_assets")));
+      auto type = caps.value("remote", false) ? tr("Remote") : tr("Local");
+      const auto fs = QString::fromStdString(caps.value("filesystem", ""));
+      drive->setText(fs.isEmpty() ? type : type + ", " + fs);
+      access->setText(why == "locked" ? tr("Busy") :
+          !why.empty() || options.safe || libraryId.toStdString() != ref.library_id ? tr("Read-only") : tr("Writable"));
+      versions->setText(tr("library %1, catalog %2, user data %3, jobs %4")
+          .arg(value(doc.at("schema_version")), value(db.at("index").at("user_version")),
+               value(db.at("userdata").at("user_version")), value(db.at("state").at("user_version"))));
+      // Reserve both lines at the minimum width before the user shrinks the form.
+      const int available = buttons->minimumWidth() - form->labelForField(size)->sizeHint().width() - rules::margin;
+      versions->setMinimumHeight(versions->heightForWidth(available));
+      show->setEnabled(true);
+      copy->setEnabled(true);
+      rules::sizeToContents(*target);
+    }, Qt::QueuedConnection);
+    if (!valid || token.stop_requested()) return;
+    qint64 bytes = 0;
     std::error_code ec;
-    for (std::filesystem::recursive_directory_iterator i(ref.path, ec), end; info && !ec && i != end; i.increment(ec)) {
-      if (i->is_regular_file(ec)) size += static_cast<qint64>(i->file_size(ec));
+    for (std::filesystem::recursive_directory_iterator i(ref.path, ec), end; !ec && i != end; i.increment(ec)) {
+      if (token.stop_requested()) return;
+      if (std::filesystem::is_regular_file(i->symlink_status(ec))) bytes += static_cast<qint64>(i->file_size(ec));
       if (ec) break;
     }
-    QMetaObject::invokeMethod(this, [this, target, ref, info, size, ec] {
-      if (!target) return;
-      QString text = folder(ref) + "\n";
-      if (!info) text += guiMessage(info.error());
-      else if (info->value.at("library_id") != ref.library_id) text += guiMessage("am.query.wrong_library");
-      else {
-        const auto& doc = info->value;
-        auto value = [](const auto& v) { return v.is_null() ? QStringLiteral("—") : QString::fromStdString(v.dump()); };
-        const auto& db = doc.at("databases");
-        const auto& caps = doc.at("capabilities");
-        const auto why = doc.value("write_unavailable_reason", "");
-        text += tr("Assets: %1\nSize on disk: %2\nVersions: library %3, catalog %4, user data %5, jobs %6\nDrive: %7\nAccess: %8")
-            .arg(value(doc.at("indexed_assets")), ec ? tr("Unknown") : dataSizeText(double(size)),
-                 value(doc.at("schema_version")), value(db.at("index").at("user_version")),
-                 value(db.at("userdata").at("user_version")), value(db.at("state").at("user_version")),
-                 QString::fromStdString(caps.value("filesystem", "")),
-                 why == "locked" ? tr("Busy") : !why.empty() || options.safe || libraryId.toStdString() != ref.library_id
-                   ? tr("Read-only") : tr("Writable"));
-      }
-      target->setInformativeText(text);
+    QMetaObject::invokeMethod(this, [=] {
+      if (!target || token.stop_requested()) return;
+      size->setText(ec ? tr("Unknown") : dataSizeText(double(bytes)));
+      size->setProperty("complete", true);
     }, Qt::QueuedConnection);
   });
 }
@@ -319,7 +399,7 @@ void MainWindow::libraryMenu(QWidget* parent, QPoint pos, std::string id) {
     menu->addAction(tr("Retry"), this, [this, id] { connections->retry(id); });
     menu->addAction(tr("Locate…"), this, [this, id] { connectLibrary(id); })->setEnabled(!options.safe);
   }
-  menu->addAction(tr("Properties"), this, [this, id] { libraryProperties(id); })->setEnabled(online);
+  menu->addAction(tr("Properties"), this, [this, id] { libraryProperties(id); });
   menu->addAction(tr("Show in Folder"), this, [path = folder(*it)] {
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
   })->setEnabled(online);

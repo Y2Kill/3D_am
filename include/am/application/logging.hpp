@@ -27,7 +27,14 @@ struct LoggingOptions {
 Result<std::shared_ptr<log::Sink>> open_file_log(const LoggingOptions&);
 // Publish buffered records before reading a live process log for export.
 void flush_file_log(const std::shared_ptr<log::Sink>&) noexcept;
+struct DiagnosticReplacement {
+  std::filesystem::path path;
+  paths::FileIdentity identity;
+};
 struct DiagnosticOptions {
+  // Only the interactive Save As dialog may authorize replacing an existing ZIP.
+  std::optional<DiagnosticReplacement> replacement;
+
   // Per-request raw metadata tests/fault injection; not a plugin extension point.
   paths::NodeDataHook node_data;
   std::filesystem::path output;
@@ -61,6 +68,7 @@ struct DiagnosticPackage {
 using DiagnosticPreview = std::shared_ptr<const DiagnosticPackage>;
 // Preparation ignores the output path. Saving only uses the destination and publication hooks.
 Result<DiagnosticPreview> prepare_diagnostics(const DiagnosticOptions&, std::stop_token = {});
+Result<DiagnosticReplacement> diagnostic_replacement(const DiagnosticOptions&);
 Result<DiagnosticReport> save_diagnostics(const DiagnosticPackage&, const DiagnosticOptions&);
 Result<DiagnosticReport> export_diagnostics(const DiagnosticOptions&);
 // Strict RFC3339 UTC, allowing optional fractional seconds and numeric offsets.

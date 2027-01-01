@@ -87,7 +87,7 @@ Choose **File → Exit** or press **Ctrl+Q**. Review [unwritten drafts](details.
 ## About AM
 
 Choose **Help → About…** to check the AM and Qt versions, the program license
-and the active settings folder. Select text and press **Ctrl+C** to copy it.
+and the active settings folder. Choose **Copy** to share only the program name, version, Qt version and operating system. **Third-Party Licenses** shows notices for bundled components.
 The path uses `~` for your home folder or `<exe-dir>` for the application folder.
 
 Choose **Third-party licenses** to show or hide the bundled notices.

@@ -41,6 +41,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QStatusBar>
 #include <QTabBar>
 #include <QTableView>
 #include <QToolButton>
@@ -694,7 +695,12 @@ struct Tour {
       picker.show();
       visit(&picker,"applicationPicker");
       picker.hide();
-      programs::Types types(&w,{},"test");
+      app::Applications apps;
+      apps.programs.push_back({"test", "Slicer", "/demo/slicer"});
+      apps.programs.push_back({"edit", "Editor", "/demo/editor"});
+      apps.assignments["obj"] = {"edit", "test"};
+      apps.assignments["stl"] = {"test"};
+      programs::Types types(&w,apps,"test");
       types.show();
       visit(&types,"applicationTypes");
     }
@@ -713,6 +719,8 @@ struct Tour {
       visit(&box, key, "sample");
       box.reject();
     };
+    sample("replaceFirst", "Change First Application", "Use Slicer first for OBJ instead of Editor?",
+           {"Editor will still be able to open these files."}, "Replace");
     sample("disconnect", "Disconnect Library", "Disconnect library “Design studio”?",
            {"It will be removed from your library list. Its files will stay on disk."}, "Disconnect");
     sample("merge", "Merge Branches", "Merge “Chairs” into “Furniture”?",
@@ -746,6 +754,10 @@ struct Tour {
       invoke(command);
       auto* screen = w.findChild<QWidget*>(name);
       QVERIFY2(screen, command);
+      if (key == "properties") {
+        auto* size = screen->findChild<QLabel*>("librarySize");
+        QTRY_VERIFY2_WITH_TIMEOUT(size && size->property("complete").toBool(), qPrintable(screen->windowTitle()), 90000);
+      }
       visit(screen, key);
       screen->close();
     };
@@ -754,6 +766,11 @@ struct Tour {
     if (writable) restore(w, dir, lib);
     else show("library.restore", "restoreDialog", "restore");
     show("help.history", "messageHistory", "history");
+    w.statusBar()->showMessage("ZIP saved.");
+    invoke("help.history");
+    auto* history = w.findChild<QDialog*>("messageHistory");
+    visit(history, "history", "messages");
+    history->close();
     invoke("help.diagnostics");
     auto* diagnostics = w.findChild<QWidget*>("exportDiagnostics");
     QVERIFY(diagnostics);
