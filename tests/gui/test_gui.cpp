@@ -3,6 +3,7 @@
 #include <share.h>
 #endif
 #include "window.hpp"
+#include "icons.hpp"
 
 namespace { constexpr int waitMs = 90000; }
 #include <QAction>
@@ -184,6 +185,23 @@ WindowOptions startup(const QString& dir) {
 }
 QAction* action(MainWindow& window, const char* id) {
   return window.findChild<QAction*>(QString::fromLatin1(id));
+}
+// Compare premultiplied channels even on strokes with no fully opaque pixels.
+bool matchesInk(const QImage& image, QColor color) {
+  int peak = 0;
+  const auto data = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+  for (int y = 0; y < data.height(); ++y)
+    for (int x = 0; x < data.width(); ++x) {
+      const auto pixel = data.pixel(x, y);
+      const int alpha = qAlpha(pixel);
+      peak = qMax(peak, alpha);
+      if (!alpha) continue;
+      color.setAlpha(alpha);
+      const auto expected = qPremultiply(color.rgba());
+      if (qAbs(qRed(pixel) - qRed(expected)) > 1 || qAbs(qGreen(pixel) - qGreen(expected)) > 1 ||
+          qAbs(qBlue(pixel) - qBlue(expected)) > 1) return false;
+    }
+  return peak >= 128;
 }
 QString bulkShots() { return qEnvironmentVariable("AM_BULK_SHOTS"); }
 void chooseRow(Catalog* c, int row, bool extend = false) {
@@ -3015,6 +3033,49 @@ private slots:
     extern void exerciseScreens();
     exerciseScreens();
   }
+  void commandIcons() {
+    QTemporaryDir dir(root + "/icons-XXXXXX");
+    QVERIFY(dir.isValid());
+    MainWindow window(startup(dir.path()));
+    window.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(window.ready(), qPrintable(window.errorText), waitMs);
+    QCOMPARE(window.windowIcon().availableSizes().size(), 8);
+    QVERIFY(!window.windowIcon().pixmap(32).isNull());
+    for (auto* a : window.findChildren<QAction*>())
+      if (a->isCheckable()) QVERIFY2(a->icon().isNull(), qPrintable(a->text()));
+    for (auto id : {"file.import", "asset.new", "workspace.switch", "tools.palette", "asset.open",
+                    "asset.new_window", "asset.mark", "asset.clear_mark", "asset.edit_details", "asset.bulk",
+                    "asset.add_files", "asset.copy_id", "asset.export", "asset.trash", "asset.restore",
+                    "file.settings", "library.jobs", "library.backup", "library.restore", "library.empty_trash",
+                    "search.focus", "search.build", "help.bug", "help.guide", "view.pending"})
+      QVERIFY2(action(window, id) && !action(window, id)->icon().isNull(), id);
+    for (auto name : {"catalogCards", "catalogTable", "facetToggle"}) {
+      auto* button = window.findChild<QToolButton*>(name);
+      QVERIFY2(button && !button->icon().isNull() && !button->text().isEmpty(), name);
+      QCOMPARE(button->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    }
+    std::unique_ptr<QMenu> menu(window.contextMenu(&window, {am::contracts::CommandContext::library, {"search.copy"}}));
+    QVERIFY(menu);
+    const auto icon = action(window, "search.copy")->icon();
+    QVERIFY(!icon.isNull());
+    QCOMPARE(menu->actions().first()->icon().cacheKey(), icon.cacheKey());
+    // Rows without a drawing keep the indent in lists, but menus keep their usual empty column.
+    QVERIFY(icons::command("file.exit").isNull() && !icons::aligned({}).isNull());
+    for (auto theme : {"theme.dark", "theme.light"}) {
+      action(window, theme)->trigger();
+      QTRY_VERIFY2_WITH_TIMEOUT(window.ready() && isDark() == (QByteArray(theme) == "theme.dark"), theme, waitMs);
+      for (const auto mode : {QIcon::Normal, QIcon::Disabled, QIcon::Selected}) {
+        const auto color = qApp->palette().color(mode == QIcon::Disabled ? QPalette::Disabled : QPalette::Active,
+                                                mode == QIcon::Selected ? QPalette::HighlightedText : QPalette::Text);
+        for (qreal scale : {1., 1.25, 1.5, 2.}) {
+          const auto image = icon.pixmap(QSize(16, 16), scale, mode).toImage();
+          QCOMPARE(image.size(), QSize(16, 16) * scale);
+          QVERIFY2(matchesInk(image, color), theme);
+        }
+      }
+    }
+  }
+
   void paletteContrast() {
     QTemporaryDir dir(root + "/palette-XXXXXX");
     MainWindow window(startup(dir.path()));
@@ -3037,7 +3098,16 @@ private slots:
         QVERIFY(contrastRatio(colors.color(group, QPalette::Base), colors.color(group, QPalette::Accent)) >= 3);
       }
       QCOMPARE(window.findChild<QLineEdit*>("searchText")->palette().highlight(), qApp->palette().highlight());
-      QVERIFY(contrastRatio(rules::warningColor(colors), colors.base().color()) >= 4.5);
+      for (const auto& [name, color] : {std::pair{icons::Name::TriangleAlert, rules::warningColor(colors)},
+                                        std::pair{icons::Name::CircleX, rules::errorColor(colors)},
+                                        std::pair{icons::Name::CircleCheck, rules::successColor(colors)},
+                                        std::pair{icons::Name::CircleHelp, rules::questionColor(colors)}}) {
+        for (const auto& back : {colors.base().color(), colors.window().color(), colors.highlight().color()})
+          QVERIFY2(contrastRatio(color, back) >= 4.5, qPrintable(QString("%1: %2 on %3").arg(theme, color.name(), back.name())));
+        QVERIFY(matchesInk(icons::get(name).pixmap(16, 16).toImage(), color));
+        QVERIFY(matchesInk(icons::get(name).pixmap(16, 16, QIcon::Selected).toImage(), qApp->palette().highlightedText().color()));
+      }
+      QVERIFY(matchesInk(icons::command("help.guide").pixmap(16, 16).toImage(), colors.text().color()));
       auto* options = window.findChild<QToolButton*>("previewOptions");
       QVERIFY(options);
       int icons = 0;
@@ -3045,19 +3115,13 @@ private slots:
         QVERIFY(dock->titleBarWidget());
         for (auto* button : dock->titleBarWidget()->findChildren<QToolButton*>()) {
           const auto picture = button->icon().pixmap(16, 16).toImage();
-          bool drawn = false;
-          for (int y = 0; y < picture.height(); ++y)
-            for (int x = 0; x < picture.width(); ++x) {
-              const auto ink = picture.pixelColor(x, y);
-              if (ink.alpha() < 255) continue;
-              drawn = true;
-              for (auto role : {QPalette::Window, QPalette::Button}) {
-                const auto ratio = contrastRatio(ink, button->palette().color(role));
-                QVERIFY2(ratio >= 3, qPrintable(QString("%1: %2 / %3 icon %4")
-                    .arg(theme, dock->objectName(), button->accessibleName()).arg(ratio)));
-              }
-            }
-          QVERIFY2(drawn, qPrintable(button->accessibleName()));
+          const auto ink = button->palette().color(QPalette::Text);
+          QVERIFY2(matchesInk(picture, ink), qPrintable(button->accessibleName()));
+          for (auto role : {QPalette::Window, QPalette::Button}) {
+            const auto ratio = contrastRatio(ink, button->palette().color(role));
+            QVERIFY2(ratio >= 3, qPrintable(QString("%1: %2 / %3 icon %4")
+                .arg(theme, dock->objectName(), button->accessibleName()).arg(ratio)));
+          }
           ++icons;
         }
       }
@@ -14357,11 +14421,7 @@ private slots:
     QCOMPARE(center->focusWidget(), pause);
     const auto iconMatches = [&](QIcon::Mode mode, QPalette::ColorRole role) {
       const auto pix = tree->currentItem()->icon(1).pixmap(16, 16, mode).toImage();
-      for (int y = 0; y < pix.height(); ++y)
-        for (int x = 0; x < pix.width(); ++x)
-          if (pix.pixelColor(x, y).alpha() == 255)
-            return pix.pixelColor(x, y).rgb() == center->palette().color(role).rgb();
-      return false;
+      return matchesInk(pix, center->palette().color(role));
     };
     for (QString theme : {QString("light"), QString("dark")}) {
       action(window, qPrintable("theme." + theme))->trigger();
@@ -14759,6 +14819,7 @@ int main(int argc, char** argv) {
   // so a failure in CI would leave an empty log.
   qputenv("QT_FORCE_STDERR_LOGGING", "1");
   QApplication application(argc, argv);
+  application.setWindowIcon(icons::application());
 #ifdef AM_GUI_CONTAINER
   const auto args = application.arguments();
   if (args.size() == 4 && args.at(1) == "--trash-fixture" &&

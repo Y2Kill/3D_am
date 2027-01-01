@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window_rules.hpp"
 #include "restore_dialog.hpp"
 #include <QUuid>
@@ -241,8 +242,7 @@ RestoreDialog::RestoreDialog(MainWindow* w) : QDialog(w), window(w) {
   rules::applySpacing(lossesLayout, rules::gap);
   damageText = note();
   auto* problemLine = new QHBoxLayout;
-  auto* warning = new QLabel;
-  warning->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(style()->pixelMetric(QStyle::PM_SmallIconSize)));
+  auto* warning = icons::label(icons::get(icons::Name::TriangleAlert));
   problemLine->addWidget(warning, 0, Qt::AlignTop);
   problemLine->addWidget(damageText, 1);
   lossesLayout->addLayout(problemLine);

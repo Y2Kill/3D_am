@@ -112,6 +112,7 @@ def copy_notices(stage, build, kit, crt):
     for source in (PACKAGE / "licenses").glob("*.txt"):
         if source.name not in extras:
             shutil.copyfile(source, dest / source.name)
+    shutil.copyfile(ROOT / "third_party/lucide" / rows["Lucide"]["version"] / "LICENSE", dest / "Lucide.txt")
     unicode_root = ROOT / "third_party/unicode"
     ucd = unicode_root / rows["Unicode UCD"]["version"] / "license.txt"
     if ucd.read_bytes() != (unicode_root / "mappings-2.01/LICENSE.txt").read_bytes():

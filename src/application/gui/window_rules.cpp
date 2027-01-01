@@ -34,10 +34,16 @@ bool highContrast() {
 #endif
 }
 
-QColor warningColor(const QPalette& p) {
+namespace {
+QColor stateColor(const QPalette& p, QColor light, QColor dark) {
   if (highContrast()) return p.text().color();
-  return p.base().color().lightness() < 128 ? QColor(255, 182, 92) : QColor(138, 75, 0);
+  return p.base().color().lightness() < 128 ? dark : light;
 }
+}  // namespace
+QColor warningColor(const QPalette& p) { return stateColor(p, QColor(138, 75, 0), QColor(255, 182, 92)); }
+QColor errorColor(const QPalette& p) { return stateColor(p, QColor(176, 32, 32), QColor(255, 150, 140)); }
+QColor successColor(const QPalette& p) { return stateColor(p, QColor(20, 104, 48), QColor(129, 210, 140)); }
+QColor questionColor(const QPalette& p) { return stateColor(p, QColor(0, 84, 153), QColor(130, 195, 255)); }
 
 namespace {
 bool keyboard = false;
@@ -169,7 +175,17 @@ void ToggleButton::paintEvent(QPaintEvent* event) {
   p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 3, 3);
   if (hasFocus() && showFocus()) drawFocus(&p, rect().adjusted(3, 3, -4, -4), colors.accent().color());
   p.setPen(colors.text().color());
-  p.drawText(rect(), Qt::AlignCenter | Qt::TextShowMnemonic, text());
+  auto area = rect();
+  if (toolButtonStyle() == Qt::ToolButtonTextBesideIcon && !icon().isNull()) {
+    const int gapWidth = iconSize().width() + gap;
+    const int width = fontMetrics().size(Qt::TextShowMnemonic, text()).width() + gapWidth;
+    area.setLeft((area.width() - width) / 2);
+    area.setWidth(width);
+    icon().paint(&p, QRect(area.topLeft(), QSize(iconSize().width(), height())), Qt::AlignCenter,
+                 isEnabled() ? QIcon::Normal : QIcon::Disabled);
+    area.adjust(gapWidth, 0, 0, 0);
+  }
+  p.drawText(area, Qt::AlignCenter | Qt::TextShowMnemonic, text());
 }
 
 void refreshViews() {

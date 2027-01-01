@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
 #include "draft_queue.hpp"
@@ -455,7 +456,10 @@ void MainWindow::registerCommands() {
                             "This program comes without warranty.\nQt %2\nSettings: %3")
                              .arg(version, qt, QDir::toNativeSeparators(config.displayPath)));
         summary->setToolTip(tr("Source: %1").arg(config.source));
-        layout->addWidget(summary);
+        auto* heading = new QHBoxLayout;
+        heading->addWidget(icons::label(QApplication::windowIcon(), 2 * icons::side), 0, Qt::AlignTop);
+        heading->addWidget(summary, 1);
+        layout->addLayout(heading);
         auto* notices = new QTextBrowser(&about);
         notices->setObjectName("aboutNotices");
         notices->setOpenLinks(false);
@@ -472,7 +476,11 @@ void MainWindow::registerCommands() {
         licenses->setCheckable(true);
         connect(licenses, &QPushButton::toggled, &about, [notices, &about](bool show) {
           if (show && notices->document()->isEmpty()) {
-            QFile file(QCoreApplication::applicationDirPath() + "/licenses/THIRD_PARTY.md");
+            auto base = QCoreApplication::applicationDirPath();
+#ifdef Q_OS_LINUX
+            base += "/..";
+#endif
+            QFile file(base + "/licenses/THIRD_PARTY.md");
             if (file.open(QIODevice::ReadOnly) && file.size() > 0)
               notices->setMarkdown(QString::fromUtf8(file.readAll()));
             else
@@ -555,7 +563,7 @@ void MainWindow::buildActions() {
   auto all = commands.all();
   std::stable_sort(all.begin(), all.end(), [](const auto* a, const auto* b) { return mainRank(a) < mainRank(b); });
   for (const auto* command : all) {
-    auto* action = new QAction(label(command->title), this);
+    auto* action = new QAction(icons::command(command->id), label(command->title), this);
     actions[command->id] = action;
     if (command->id == "asset.trash") {
       action->setShortcutContext(Qt::WidgetShortcut);
@@ -608,7 +616,6 @@ void MainWindow::buildActions() {
       action->setToolTip(tr("Safe mode: settings are read-only"));
     }
     if (command->id == "view.pending") {
-      action->setIcon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
       indicator->setIcon(action->icon());
       connect(indicator, &QToolButton::clicked, this, [this] { jobsWindow->openCenter({}, true); });
     }
@@ -646,6 +653,7 @@ void MainWindow::buildActions() {
   radio({"sort.title", "sort.size", "sort.files", "sort.added", "sort.modified"});
   radio({"sort.asc", "sort.desc"});
   actions.at("view.tags")->setCheckable(true);
+  toolbar->setIconSize(QSize(icons::side, icons::side));
   toolbar->addAction(actions.at("file.import"));
   toolbar->addAction(actions.at("asset.new"));
   toolbar->addSeparator();
@@ -809,7 +817,7 @@ QMenu* MainWindow::contextMenu(QWidget* parent, const MenuPlace& place) {
     if (slot == place.groups.end()) continue;
     if (!shared) {
       // The clicked object can differ from the current selection in the main window.
-      action = new QAction(label(command->title), menu.get());
+      action = new QAction(action->icon(), label(command->title), menu.get());
       action->setObjectName(QString::fromStdString(command->id));
       action->setEnabled(available(command->id));
       action->setToolTip(actions.at(command->id)->toolTip());
@@ -863,6 +871,7 @@ void MainWindow::paletteDialog() {
     if (!action->isEnabled()) continue;
     const auto path = commandPath(*command, catalog->isTable(), action->text());
     auto* item = new QTreeWidgetItem(list, {path, action->shortcut().toString(QKeySequence::NativeText)});
+    item->setIcon(0, icons::aligned(action->icon()));
     item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
     item->setData(0, Qt::UserRole, QString::fromStdString(command->id));
   }

@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "import_review.hpp"
 #include "asset_model.hpp"
 #include "import_dialog.hpp"
@@ -831,7 +832,7 @@ void ImportReview::describe(const std::string& id, Row& row) {
   row.item->setText(3, action);
   if (row.filter != Ready || row.item->toolTip(3) != q.explanation)
     row.item->setToolTip(3, row.filter == Ready ? q.explanation : (q.title + "\n" + q.explanation).toHtmlEscaped());
-  if (row.filter == Ask) row.item->setIcon(3, style()->standardIcon(QStyle::SP_MessageBoxWarning));
+  if (row.filter == Ask) row.item->setIcon(3, icons::get(icons::Name::TriangleAlert));
   else if (!row.item->icon(3).isNull()) row.item->setIcon(3, {});
 }
 

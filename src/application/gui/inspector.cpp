@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "translations.hpp"
 #include "window_rules.hpp"
 #include <QActionGroup>
@@ -94,7 +95,7 @@ void copyMenu(QWidget* widget, QString text) {
   QObject::connect(widget, &QWidget::customContextMenuRequested, widget, [widget, text](QPoint p) {
     auto* menu = new QMenu(widget);
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->addAction(Inspector::tr("Copy Value"), [text] { QApplication::clipboard()->setText(text); });
+    menu->addAction(icons::get(icons::Name::Copy), Inspector::tr("Copy Value"), [text] { QApplication::clipboard()->setText(text); });
     menu->popup(widget->mapToGlobal(p));
   });
 }
@@ -161,45 +162,12 @@ QStringList states(const AssetRow& a) {
   if (a.suggestions) list << Inspector::tr("Has suggestions");
   return list;
 }
-// Drawn with the theme's text color: the style's own title bar pictures stay
-// dark on a dark panel.
 class TitleButton final : public QToolButton {
  public:
-  enum Glyph { Add, Menu, Float, Close };
-  explicit TitleButton(Glyph shape) : glyph(shape) { redraw(); }
-  void changeEvent(QEvent* event) override {
-    QToolButton::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange) redraw();
+  explicit TitleButton(icons::Name name) {
+    setIconSize(QSize(icons::side, icons::side));
+    setIcon(icons::get(name));
   }
-
- private:
-  void redraw() {
-    QIcon icon;
-    for (int scale : {1, 2, 3}) {
-      QPixmap picture(16 * scale, 16 * scale);
-      picture.setDevicePixelRatio(scale);
-      picture.fill(Qt::transparent);
-      QPainter p(&picture);
-      p.setPen(QPen(palette().color(QPalette::ButtonText), 2));
-      if (glyph == Add) {
-        p.drawLine(2, 8, 14, 8);
-        p.drawLine(8, 2, 8, 14);
-      } else if (glyph == Menu) {
-        for (int y : {3, 8, 13}) p.drawLine(1, y, 15, y);
-      } else if (glyph == Float) {
-        p.drawRect(2, 6, 8, 8);
-        p.drawPolyline(QPolygon{{6, 3}, {6, 2}, {14, 2}, {14, 10}, {13, 10}});
-      } else {
-        p.setRenderHint(QPainter::Antialiasing);
-        p.drawLine(3, 3, 13, 13);
-        p.drawLine(13, 3, 3, 13);
-      }
-      p.end();
-      icon.addPixmap(picture);
-    }
-    setIcon(icon);
-  }
-  Glyph glyph;
 };
 // Rich text stores its colors, so it is written again for a new theme.
 class Badges final : public QLabel {
@@ -208,18 +176,8 @@ class Badges final : public QLabel {
     setTextFormat(Qt::RichText);
     if (alert) {
       setAccessibleName(list.join(", "));
-      // Offscreen and minimal system fonts may lack the warning glyph.
-      setResourceProvider([this](const QUrl&) -> QVariant {
-        QImage image(48, 48, QImage::Format_ARGB32_Premultiplied);
-        image.fill(Qt::transparent);
-        QPainter painter(&image);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(rules::warningColor(palette()), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawPolygon(QPolygon{{24, 3}, {45, 43}, {3, 43}});
-        painter.drawLine(24, 17, 24, 28);
-        painter.drawPoint(24, 35);
-        painter.end();
-        return image;
+      setResourceProvider([](const QUrl&) -> QVariant {
+        return icons::get(icons::Name::TriangleAlert).pixmap(48, 48).toImage();
       });
     }
     // As in plain(): word wrap comes last.
@@ -263,18 +221,18 @@ class DockTitle final : public QWidget {
     bar->setSpacing(1);
     if (options) bar->addWidget(options);
     if (extra) bar->addWidget(extra);
-    auto button = [&](TitleButton::Glyph shape, QString name) {
+    auto button = [&](icons::Name shape, QString name) {
       auto* b = new TitleButton(shape);
       b->setToolTip(name);
       b->setAccessibleName(name);
       bar->addWidget(b);
       return b;
     };
-    connect(button(TitleButton::Float, Inspector::tr("Float or dock")), &QToolButton::clicked, dock,
+    connect(button(icons::Name::AppWindow, Inspector::tr("Float or dock")), &QToolButton::clicked, dock,
             [dock] { dock->setFloating(!dock->isFloating()); });
-    connect(button(TitleButton::Close, Inspector::tr("Close")), &QToolButton::clicked, dock,
+    connect(button(icons::Name::X, Inspector::tr("Close")), &QToolButton::clicked, dock,
             &QWidget::close);
-    const int side = style()->pixelMetric(QStyle::PM_SmallIconSize);
+    const int side = icons::side;
     for (auto* control : findChildren<QToolButton*>()) {
       control->setAutoRaise(true);
       control->setIconSize(QSize(side, side));
@@ -307,8 +265,7 @@ class Canvas final : public QWidget {
           painter.fillRect(x, y, 12, 12, ((x + y) / 12) % 2 ? Qt::gray : Qt::lightGray);
     }
     if (image.isNull() && !property("empty").toBool()) {
-      style()
-          ->standardIcon(QStyle::SP_FileIcon)
+      icons::get(icons::Name::FileType)
           .paint(&painter, rect().center().x() - 16, rect().center().y() - 16, 32, 32);
     } else {
       if (image.isNull()) return;
@@ -416,7 +373,7 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
     if (heading->text().isEmpty()) return;
     auto* popup = new QMenu(heading);
     popup->setAttribute(Qt::WA_DeleteOnClose);
-    popup->addAction(tr("Copy Value"), [text = heading->text()] { QApplication::clipboard()->setText(text); });
+    popup->addAction(icons::get(icons::Name::Copy), tr("Copy Value"), [text = heading->text()] { QApplication::clipboard()->setText(text); });
     popup->popup(heading->mapToGlobal(at));
   });
   auto font = heading->font();
@@ -433,12 +390,12 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   scroll->setWidget(content);
   scroll->viewport()->installEventFilter(this);
   panel(details, scroll, tr("Select an asset to see its details."));
-  auto* options = new TitleButton(TitleButton::Menu);
+  auto* options = new TitleButton(icons::Name::Menu);
   options->setAccessibleName(tr("Preview options"));
   options->setObjectName("previewOptions");
   auto* title = new DockTitle(dock, options);
   dock->setTitleBarWidget(title);
-  plus = new TitleButton(TitleButton::Add);
+  plus = new TitleButton(icons::Name::Plus);
   plus->setObjectName("addFiles");
   plus->setAccessibleName(tr("Add Files…"));
   plus->hide();
@@ -715,14 +672,14 @@ void Inspector::setup(QWidget* parent) {
   filter->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
   auto* header = new QHBoxLayout;
   header->addWidget(filter,1);
-  copyOptions = new TitleButton(TitleButton::Menu);
+  copyOptions = new TitleButton(icons::Name::Menu);
   copyOptions->setObjectName("copyOptions");
   copyOptions->setAccessibleName(tr("File options"));
   copyOptions->setToolTip(tr("File options"));
   copyOptions->setAutoRaise(true);
   connect(copyOptions,&QToolButton::clicked,this,&Inspector::checkMenu);
   if (owner) {
-    plus = new TitleButton(TitleButton::Add);
+    plus = new TitleButton(icons::Name::Plus);
     plus->setObjectName("addFiles");
     plus->setAccessibleName(tr("Add Files…"));
     plus->setFocusPolicy(Qt::StrongFocus);
@@ -826,7 +783,7 @@ void Inspector::menu(QWidget* target, QPoint at, bool title) {
   constexpr bool modelActive = false;
 #endif
   if (owner) {
-    popup->addAction(tr("Open in New Window"), this, [this] { owner->showViewer(true, row, file, this); });
+    popup->addAction(icons::command("asset.new_window"), tr("Open in New Window"), this, [this] { owner->showViewer(true, row, file, this); });
     popup->addAction(tr("Close"), screen, &QWidget::close);
   } else {
     auto* fit =
@@ -1047,13 +1004,13 @@ void Inspector::fileMenu(QPoint pos) {
       action->setToolTip(coverHint(chosen));
       popup->addSeparator();
     }
-    popup->addAction(tr("Copy Name"), [v = get(f, "original_name")] { QApplication::clipboard()->setText(v); });
-    popup->addAction(tr("Copy Path"), [v = get(f, "original_path")] { QApplication::clipboard()->setText(v); });
-    popup->addAction(tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(icons::get(icons::Name::Copy), tr("Copy Name"), [v = get(f, "original_name")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(icons::get(icons::Name::Copy), tr("Copy Path"), [v = get(f, "original_path")] { QApplication::clipboard()->setText(v); });
+    popup->addAction(icons::get(icons::Name::Copy), tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
     popup->addSeparator();
   }
   const auto add = [&](const char* id, QString operation) {
-    auto* action = popup->addAction(window->actions.at(id)->text(), this, [this, asset, chosen, operation] {
+    auto* action = popup->addAction(icons::command(id), window->actions.at(id)->text(), this, [this, asset, chosen, operation] {
       if (!data.empty() && asset == get(data.at("asset"), "id")) window->fileActions->start(operation, this, chosen);
     });
     action->setObjectName(id);

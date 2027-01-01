@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "asset_model.hpp"
 #include "backup_dialog.hpp"
 
@@ -71,8 +72,7 @@ BackupDialog::BackupDialog(MainWindow* w) : QDialog(w), window(w) {
   lastProblem = note();
   lastProblem->setObjectName("backupProblem");
   auto* problemLine = new QHBoxLayout;
-  auto* warning = new QLabel;
-  warning->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning).pixmap(style()->pixelMetric(QStyle::PM_SmallIconSize)));
+  auto* warning = icons::label(icons::get(icons::Name::TriangleAlert));
   warning->setObjectName("backupWarning");
   problemLine->addWidget(warning);
   problemLine->addWidget(lastProblem, 1);

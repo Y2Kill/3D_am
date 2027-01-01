@@ -140,7 +140,8 @@ def source_files(build, names, sdk, version, files, share):
             sources[name] = share / Path(name).stem / "copyright"
     for name in ("Apache-2.0", "GPL-3", "LGPL-3"):
         sources["licenses/" + name] = Path("/usr/share/common-licenses") / name
-    for name in ("ICU.txt", "Qt.txt"):
+    sources["licenses/Lucide.txt"] = ROOT / "third_party/lucide/1.98.0/LICENSE"
+    for name in ("ICU.txt", "Qt.txt", "THIRD_PARTY.md"):
         sources["licenses/" + name] = PACKAGE / name
     sources["licenses/qtbase.spdx"] = kit_file(sdk, files, f"sbom/qtbase-{version}.spdx")
     for file in (build / "help").rglob("*"):

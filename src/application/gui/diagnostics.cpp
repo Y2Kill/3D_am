@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window.hpp"
 #include "window_rules.hpp"
 #include "asset_model.hpp"
@@ -83,16 +84,23 @@ class MessageColumns final : public QStyledItemDelegate {
     cell.text.clear();
     auto* style = cell.widget->style();
     style->drawControl(QStyle::CE_ItemViewItem, &cell, painter, cell.widget);
-    const auto icon = level == "warning" ? QStyle::SP_MessageBoxWarning :
-        level == "error" || level == "critical" ? QStyle::SP_MessageBoxCritical : QStyle::SP_MessageBoxInformation;
+    const bool selected = cell.state & QStyle::State_Selected;
+    const auto icon = level == "warning" ? icons::get(icons::Name::TriangleAlert) :
+        level == "error" || level == "critical" ? icons::get(icons::Name::CircleX) : QIcon();
     auto rect = option.rect.adjusted(4, 0, -4, 0);
     const auto time = text.section("  ", 0, 0);
     const int side = option.fontMetrics.height();
     painter->save();
     painter->setPen(cell.palette.color(cell.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text));
+    int levelWidth = 0;
+    for (auto name : {"debug", "warning", "critical"})
+      levelWidth = qMax(levelWidth, option.fontMetrics.horizontalAdvance(QLatin1String(name)));
+    painter->drawText(rect, Qt::AlignVCenter, level);
+    rect.setLeft(rect.left() + levelWidth + rules::gap);
     painter->drawText(rect, Qt::AlignVCenter, time);
     rect.setLeft(rect.left() + option.fontMetrics.horizontalAdvance("88:88:88") + rules::gap);
-    style->standardIcon(icon).paint(painter, QRect(rect.left(), rect.top(), side, rect.height()));
+    icon.paint(painter, QRect(rect.left(), rect.top(), side, rect.height()), Qt::AlignCenter,
+               selected && cell.palette.highlightedText() != cell.palette.text() ? QIcon::Selected : QIcon::Normal);
     rect.setLeft(rect.left() + side + rules::gap);
     painter->drawText(rect, Qt::AlignVCenter, option.fontMetrics.elidedText(
         text.section("  ", 2).replace('\n', ' '), Qt::ElideRight, rect.width()));

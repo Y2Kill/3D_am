@@ -1,5 +1,7 @@
 # Jobs
 
+A clock means queued, a play symbol means running and a pause symbol means paused. A question mark asks for a decision. A warning triangle can also appear on a successful job that needs attention. Read the status and details before deciding what to do.
+
 [Creating an Asset and changing files](files.md#new-asset) run as jobs. Cancel during **Checking files…** to stop before queueing. Once queued, use Jobs. **Technical Details…** lists the source files.
 
 Open **View → Panels → Jobs** to toggle the panel. Choose **Jobs → Show Pending Decisions** or press **Ctrl+J** to bring it into view. The panel is as tall as its rows. Drag its upper border to limit the height. The dock lists questions first, followed by running jobs and the queue. Click the progress text on the status bar to return here. Right-click a job for the actions available in its current state. Hover over a shortened title to read it in full.

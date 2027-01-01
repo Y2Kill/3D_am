@@ -1,5 +1,7 @@
 # Catalog
 
+The toolbar shows icons beside command names. The eye opens an Asset for viewing. The window icon opens a separate window. On a file, the arrow pointing out of a square opens an external application.
+
 The toolbar offers **Import…**, **New Asset…**, **Switch Workspace…** and **Command Palette…**. To start with just a title, choose [New Asset](files.md#new-asset) in the Asset menu or right-click an empty area.
 
 Right-click a card or row for actions on the selection. Select two or more live Assets for **Edit N Assets…**. In Trash, use **Restore** or **Delete Permanently…**.

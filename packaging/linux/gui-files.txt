@@ -16,7 +16,9 @@ licenses/Apache-2.0
 licenses/GPL-3
 licenses/ICU.txt
 licenses/LGPL-3
+licenses/Lucide.txt
 licenses/Qt.txt
+licenses/THIRD_PARTY.md
 licenses/qtbase.spdx
 licenses/vcpkg/cli11.txt
 licenses/vcpkg/efsw.txt

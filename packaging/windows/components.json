@@ -36,6 +36,13 @@
     "text": "vcpkg/jsoncons.txt",
     "extra": "jsoncons.txt"
   },
+  "Lucide": {
+    "version": "1.98.0",
+    "license": "ISC AND MIT",
+    "source": "https://cdn.jsdelivr.net/npm/lucide-static@1.98.0/",
+    "text": "Lucide.txt",
+    "tables": "lucide_tables.inc"
+  },
   "libwebp": {
     "version": "1.6.0#3",
     "license": "BSD-3-Clause + PATENTS",

@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window_rules.hpp"
 #include "working_copies.hpp"
 #include "window.hpp"
@@ -30,7 +31,7 @@ QString message(const am::Error& error) {
 
 void WorkingCopies::menu(Inspector* pane, QMenu* popup, QString file) {
   const auto& item = pane->data.at("files").at(pane->fileIndexById(file));
-  auto* action = popup->addAction(tr("Open"),pane,[this,pane,file] { open(pane,file); });
+  auto* action = popup->addAction(icons::command("asset.open_copy"), tr("Open"),pane,[this,pane,file] { open(pane,file); });
   action->setObjectName("asset.open_copy");
   action->setShortcut(w->actions.at("asset.open_copy")->shortcut());
   auto* choices = popup->addMenu(tr("Open With"));

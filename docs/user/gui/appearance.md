@@ -1,5 +1,7 @@
 # Appearance
 
+Toolbar, menu and panel icons follow the active theme. The commands and their shortcuts stay the same when you switch themes.
+
 Open **File → Settings… → Appearance**. Choose **System** to follow the system theme or select **Light** or **Dark**.
 
 Under **Hints**, use **Show tooltips** to enable hints. [Card tooltips](catalog-settings.md) also have their own switch. Press **Tab** to move to **Apply** and **Space** to preview the change without closing Settings. **Cancel** discards only unapplied changes.

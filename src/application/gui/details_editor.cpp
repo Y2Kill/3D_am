@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "inspector.hpp"
 #include "window_rules.hpp"
 #include "am/services/model_axis.hpp"
@@ -833,7 +834,7 @@ void Inspector::readRow(QVBoxLayout* box, const Detail& entry) {
     connect(target, &QWidget::customContextMenuRequested, target, [target, value](QPoint p) {
       auto* menu = new QMenu(target);
       menu->setAttribute(Qt::WA_DeleteOnClose);
-      menu->addAction(tr("Copy Value"), [value] { QApplication::clipboard()->setText(value); });
+      menu->addAction(icons::get(icons::Name::Copy), tr("Copy Value"), [value] { QApplication::clipboard()->setText(value); });
       menu->popup(target->mapToGlobal(p));
     });
   };

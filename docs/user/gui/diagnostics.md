@@ -35,7 +35,7 @@ New [sources](details.md#sources) start as **Telegram channel**. The app remembe
 ## Message History
 
 Choose **Help → Message History…** to see up to 500 recent messages in this session.
-The newest messages appear first. Each row shows local time, a severity icon and the message. **Copy** includes the severity as a word. It updates while you work, even when
+The newest messages appear first. Each row starts with the severity and local time. A triangle marks warnings and a circled cross marks errors and critical messages. **Copy** includes the severity as a word. It updates while you work, even when
 file logging is off. Select one or more rows and choose **Copy**. With no selection,
 **Copy** copies the entire list. Copied messages may contain private information.
 

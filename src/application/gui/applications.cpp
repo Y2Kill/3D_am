@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window_rules.hpp"
 #include "applications.hpp"
 #include "working_copies.hpp"
@@ -452,11 +453,11 @@ void Page::refresh(int index) {
         labels << q(key).toUpper();
     const auto path = QDir::toNativeSeparators(q(item.path));
     auto* entry = new QTreeWidgetItem(table,{q(item.name) + "\n" + path, labels.join(", ")});
-    entry->setIcon(0,style()->standardIcon(QStyle::SP_ComputerIcon));
+    entry->setIcon(0,icons::get(icons::Name::AppWindow));
     entry->setToolTip(1,entry->text(1));
     entry->setToolTip(0, entry->text(0));
     if (!executable(q(item.path))) {
-      entry->setIcon(0, style()->standardIcon(QStyle::SP_MessageBoxWarning));
+      entry->setIcon(0, icons::get(icons::Name::TriangleAlert));
       entry->setText(0, tr("%1 (not found)").arg(q(item.name)) + "\n" + path);
       auto* retry = new QPushButton(tr("Find Again…"));
       retry->setToolTip(path);

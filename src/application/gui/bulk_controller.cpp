@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window_rules.hpp"
 #include "asset_model.hpp"
 #include "source_input.hpp"
@@ -205,7 +206,10 @@ int renderBulkPlan(QTableWidget* table, QLabel* totals, const AssetNames& names,
     const auto tip = plainTip(name + "\n" + detail + "\n" + id);
     title->setToolTip(tip);
     change->setToolTip(tip);
-    if (warning) change->setForeground(rules::warningColor(table->palette()));
+    if (warning) {
+      change->setIcon(icons::get(icons::Name::TriangleAlert));
+      change->setForeground(rules::warningColor(table->palette()));
+    }
     table->setItem(n, 0, title);
     table->setItem(n, 1, change);
   };
@@ -215,7 +219,7 @@ int renderBulkPlan(QTableWidget* table, QLabel* totals, const AssetNames& names,
     if (row.at("outcome") == "change") { ++changes; continue; }
     ++failed;
     const auto id = text(row.value("asset_id", ""));
-    QStringList fields{QStringLiteral("⚠ ") + problem(row.value("message_id", ""))};
+    QStringList fields{problem(row.value("message_id", ""))};
     if (row.contains("values"))
       for (const auto& v : row.at("values")) fields << describeValue(v, fileFields);
     add(names.display(id), fields.join(" · "), id, true);

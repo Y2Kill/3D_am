@@ -12,6 +12,15 @@ target_link_libraries(am_gui_window PUBLIC Qt6::Widgets)
 am_apply_defaults(am_gui_window)
 
 add_executable(am-gui main.cpp)
+target_sources(am_gui_window PRIVATE icons.cpp icons.hpp)
+set(icon_dir "${PROJECT_SOURCE_DIR}/packaging/icons")
+foreach(size 16 20 24 32 40 48 64 256)
+  list(APPEND app_icons "${icon_dir}/am-${size}.png")
+endforeach()
+qt_add_resources(am-gui app_icons PREFIX "/icons" BASE "${icon_dir}" FILES ${app_icons})
+# Source edits invalidate the consumer. Only the offline generator writes the checked-in assets.
+file(GLOB lucide_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/third_party/lucide/1.98.0/icons/*.svg")
+set_source_files_properties(icons.cpp PROPERTIES OBJECT_DEPENDS "${lucide_sources};${icon_dir}/am.svg")
 # Run also on documentation-only builds. Keep developer notes out of the guide.
 set(guide_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/help")
 add_custom_target(am_gui_help

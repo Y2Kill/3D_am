@@ -1,5 +1,7 @@
 # Keyboard
 
+The first column in Keyboard uses the same command icons as the menus. A warning triangle in the conflict column identifies a shortcut conflict.
+
 Use **Ctrl+N** for [New Asset](files.md#new-asset) and **Ctrl+Shift+A** for [Add Files](files.md#add-files).
 
 Use **Ctrl+Shift+O** to [open the selected file](files.md#file-menu) in another application. **Ctrl+F5** [checks working copies](files.md#working-copies) for the current Asset.

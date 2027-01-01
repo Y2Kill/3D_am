@@ -1,5 +1,7 @@
 # Navigation
 
+A row of books marks each library. A bookmark marks Saved searches, and a folder tree marks Categories. Individual tags, categories and formats have no icon.
+
 Right-click a tag or category to [manage it](manage-tags.md). The manager opens with that entry selected.
 
 The current library appears in bold. Hover over its name or use a screen reader to hear which library is current. The top entries are [connected libraries](libraries.md#library-menu). Under the current library the tree lists Saved searches and Collections when they have entries, then Categories, Tags, Sources, Formats and [Trash](trash.md). The **Assets** column shows counts. An ellipsis means the count is pending. Categories, Tags, Sources and Formats are in alphabetical order. A category position set with `am category tree-set --position` goes first.

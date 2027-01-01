@@ -115,6 +115,9 @@ class BundleTest(unittest.TestCase):
         guide.write_bytes((deploy.ROOT / "docs/user/gui/index.md").read_bytes())
         with patch.object(deploy, "kit_file", side_effect=lambda root, files, name: root / name):
             sources = deploy.source_files(build, self.names, sdk, "6.10.2", {}, share)
+        self.assertTrue({"licenses/Lucide.txt", "licenses/THIRD_PARTY.md"} <= self.names)
+        self.assertEqual(sources["licenses/Lucide.txt"], deploy.ROOT / "third_party/lucide/1.98.0/LICENSE")
+        self.assertIn("Lucide 1.98.0", sources["licenses/THIRD_PARTY.md"].read_text("utf8"))
         self.assertEqual(sources["bin/am"], build / "am")
         self.assertEqual(sources["share/am/help/gui/index.md"], guide)
         self.assertEqual(sources["licenses/vcpkg/sqlite3.txt"], share / "sqlite3/copyright")

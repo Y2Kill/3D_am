@@ -23,6 +23,9 @@ void trackFocus();
 bool showFocus();
 void drawFocus(QPainter*, const QRect&, const QColor&, int radius = 0);
 QColor warningColor(const QPalette&);
+QColor errorColor(const QPalette&);
+QColor successColor(const QPalette&);
+QColor questionColor(const QPalette&);
 // Fusion barely darkens a checked button in the dark theme. Paint it like a selected row.
 class ToggleButton final : public QToolButton {
  public:

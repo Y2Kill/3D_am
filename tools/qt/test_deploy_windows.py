@@ -36,6 +36,46 @@ class Deployment(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.stage = Path(work.name)
 
+    def test_icons(self):
+        import ctypes as ct
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        kernel.LoadLibraryExW.restype = kernel.FindResourceW.restype = ct.c_void_p
+        kernel.LoadResource.restype = kernel.LockResource.restype = ct.c_void_p
+
+        def resource(kind, number):
+            entry = ct.c_void_p(kernel.FindResourceW(module, number, kind))
+            if not entry:
+                return None
+            data = ct.c_void_p(kernel.LoadResource(module, entry))
+            return ct.string_at(kernel.LockResource(data), kernel.SizeofResource(module, entry))
+
+        for exe in ("am.exe", "am-archive-host.exe", "am-gui.exe"):
+            module = ct.c_void_p(kernel.LoadLibraryExW(str(BIN / exe), None, 2))  # LOAD_LIBRARY_AS_DATAFILE
+            self.assertTrue(module, exe)
+            try:
+                group = resource(14, 1)  # RT_GROUP_ICON
+                if exe != "am-gui.exe":
+                    self.assertIsNone(group, exe)
+                    continue
+                self.assertIsNotNone(group)
+                self.assertEqual(struct.unpack_from("<HHH", group), (0, 1, 8))
+                for i, size in enumerate((16, 20, 24, 32, 40, 48, 64, 256)):
+                    w, h, image = struct.unpack_from("<BB10xH", group, 6 + 14 * i)
+                    self.assertEqual((w or 256, h or 256), (size, size))
+                    png = ROOT / f"packaging/icons/am-{size}.png"
+                    self.assertEqual(resource(3, image), png.read_bytes())  # RT_ICON
+            finally:
+                kernel.FreeLibrary(module)
+
+    def test_lucide(self):
+        rows = json.loads((ROOT / "packaging/windows/components.json").read_text("utf8"))
+        self.assertEqual(rows["Lucide"]["tables"], "lucide_tables.inc")
+        self.assertIn("licenses/Lucide.txt", deploy.EXPECTED.read_text("utf8").splitlines())
+        source = ROOT / "third_party/lucide" / rows["Lucide"]["version"] / "LICENSE"
+        (self.stage / "Lucide.txt").write_bytes(source.read_bytes())
+        deploy.windows_licenses.write_index(self.stage, {"Lucide": rows["Lucide"]})
+        self.assertIn("Lucide 1.98.0", (self.stage / "THIRD_PARTY.md").read_text("utf8"))
+
     def test_missing_dll(self):
         (self.stage / "app.exe").write_bytes(image())
         (self.stage / "missing.dll").write_bytes(image().replace(b"missing.dll", b"user32.dll\0"))

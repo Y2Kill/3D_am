@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window_rules.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
@@ -394,6 +395,7 @@ public:
       layout->addWidget(new QLabel(tr("Keyboard shortcuts are read-only."), this));
     for (const auto* command : menuOrder(commands.all(), table)) {
       auto* item = new QTreeWidgetItem(tree, {commandPath(*command, table)});
+      item->setIcon(0, icons::aligned(icons::command(command->id)));
       item->setData(0, Qt::UserRole, QString::fromStdString(command->id));
     }
     connect(tree, &QTreeWidget::currentItemChanged, this, [this] {
@@ -449,7 +451,7 @@ private:
         status = (key.conflict ? tr("Not active. Used by %1") : tr("Also used by %1")).arg(name);
       }
       item->setText(2, status);
-      item->setIcon(2, key.conflict ? style()->standardIcon(QStyle::SP_MessageBoxWarning) : QIcon());
+      item->setIcon(2, key.conflict ? icons::get(icons::Name::TriangleAlert) : QIcon());
       item->setToolTip(0, item->text(0));
       item->setToolTip(1, shortcut);
       item->setToolTip(2, others.isEmpty() ? status : others.join("\n"));
@@ -703,7 +705,7 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
         row->setFont(font);
       }
       if (id != libraryId && !connections->reason(ref.library_id).isEmpty())
-        row->setIcon(style()->standardIcon(QStyle::SP_MessageBoxWarning));
+        row->setIcon(icons::get(icons::Name::TriangleAlert));
       row->setData(Qt::UserRole, id);
       row->setToolTip(row->text());
       if (selected == id) list->setCurrentItem(row);

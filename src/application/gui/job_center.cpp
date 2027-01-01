@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window_rules.hpp"
 
 #include "job_center.hpp"
@@ -146,47 +147,18 @@ State iconState(const JobRow& row) {
     return State::resource_error;  // Warning symbol. The stored job state remains succeeded.
   return row.job.state;
 }
-QIcon makeSymbol(State s, const QPalette& palette) {
-  using S = QStyle;
-  auto icon = S::SP_MessageBoxWarning;
+QIcon makeSymbol(State s) {
+  using icons::Name;
   switch (s) {
-    case State::paused:
-      icon = S::SP_MediaPause;
-      break;
-    case State::running:
-      icon = S::SP_MediaPlay;
-      break;
-    case State::queued:
-      icon = S::SP_ArrowRight;
-      break;
-    case State::succeeded:
-      icon = S::SP_DialogApplyButton;
-      break;
-    case State::cancelled:
-      icon = S::SP_DialogCancelButton;
-      break;
-    case State::needs_decision:
-      icon = S::SP_MessageBoxQuestion;
-      break;
-    case State::failed:
-      icon = S::SP_MessageBoxCritical;
-      break;
-    default:
-      break;
+    case State::paused: return icons::get(Name::Pause);
+    case State::running: return icons::get(Name::Play);
+    case State::queued: return icons::get(Name::Clock);
+    case State::succeeded: return icons::get(Name::CircleCheck);
+    case State::cancelled: return icons::get(Name::Ban);
+    case State::needs_decision: return icons::get(Name::CircleHelp);
+    case State::failed: return icons::get(Name::CircleX);
+    default: return icons::get(Name::TriangleAlert);
   }
-  auto base = qApp->style()->standardIcon(icon);
-  if (s != State::queued && s != State::running && s != State::paused) return base;
-  QIcon tinted;
-  const auto size = qApp->style()->pixelMetric(S::PM_SmallIconSize);
-  for (const auto mode : {QIcon::Normal, QIcon::Selected}) {
-    auto mask = base.pixmap(QSize(size, size), qApp->devicePixelRatio());
-    QPainter painter(&mask);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(mask.rect(), palette.color(mode == QIcon::Selected ? QPalette::HighlightedText : QPalette::Text));
-    painter.end();
-    tinted.addPixmap(mask, mode);
-  }
-  return tinted;
 }
 // A nested layout may give a wrapped label only its one-line minimum.
 // Reserve its actual height before the details pane decides to scroll.
@@ -409,28 +381,7 @@ void JobCenter::reset() {
 QIcon JobCenter::symbol(State state) {
   auto it = symbols.constFind(state);
   if (it != symbols.cend()) return *it;
-  return *symbols.insert(state, makeSymbol(state, palette()));
-}
-
-void JobCenter::changeEvent(QEvent* event) {
-  QDialog::changeEvent(event);
-  if (event->type() != QEvent::PaletteChange && event->type() != QEvent::StyleChange) return;
-  symbols.clear();
-  auto recolor = [this](const auto& view) {
-    for (auto it = view.cbegin(); it != view.cend(); ++it) {
-      auto row = rows.entries.constFind(primary(it.key()));
-      if (row != rows.entries.cend()) it.value()->setIcon(1, symbol(iconState(*row)));
-    }
-  };
-  recolor(items);
-  recolor(dockItems);
-  if (auto* list = findChild<QListWidget*>("jobParts")) {
-    for (int i = 0; i < list->count(); ++i) {
-      auto* item = list->item(i);
-      auto row = rows.entries.constFind(item->data(Qt::UserRole).toString());
-      if (row != rows.entries.cend()) item->setIcon(symbol(iconState(*row)));
-    }
-  }
+  return *symbols.insert(state, makeSymbol(state));
 }
 
 void JobCenter::hideEvent(QHideEvent* e) {
@@ -1013,8 +964,7 @@ void JobCenter::describe() {
   auto* head = body;  // The first line stands beside the icon.
   if (framed && row.backupResult.isEmpty()) {
     auto* top = new QHBoxLayout;
-    auto* icon = new QLabel;
-    icon->setPixmap(symbol(iconState(row)).pixmap(style()->pixelMetric(QStyle::PM_SmallIconSize)));
+    auto* icon = icons::label(symbol(iconState(row)));
     top->addWidget(icon, 0, Qt::AlignTop);
     head = new QVBoxLayout;
     top->addLayout(head, 1);
@@ -1118,8 +1068,7 @@ void JobCenter::describe() {
   }
   if (!row.backupResult.isEmpty()) {
     auto* outcome = new QHBoxLayout;
-    auto* marker = new QLabel;
-    marker->setPixmap(symbol(iconState(row)).pixmap(style()->pixelMetric(QStyle::PM_LargeIconSize)));
+    auto* marker = icons::label(symbol(iconState(row)), style()->pixelMetric(QStyle::PM_LargeIconSize));
     outcome->addWidget(marker);
     auto* description = new QLabel(row.backupResult);
     description->setObjectName("backupOutcome");

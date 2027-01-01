@@ -11,6 +11,7 @@
 #include "model_renderer.hpp"
 #endif
 #include <QApplication>
+#include "icons.hpp"
 #include <QElapsedTimer>
 #include <QMenuBar>
 #include <QToolButton>
@@ -66,6 +67,7 @@ int main(int argc, char** argv) {
   const auto qtReady = clock.nsecsElapsed();
 #else
   QApplication app(argc, argv);
+  app.setWindowIcon(icons::application());
 #endif
 #ifdef AM_GUI_CONTAINER
 #ifdef AM_WITH_RENDER3D

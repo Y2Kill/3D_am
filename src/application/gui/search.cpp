@@ -1,3 +1,4 @@
+#include "icons.hpp"
 #include "window_rules.hpp"
 #include "translations.hpp"
 #include "search.hpp"
@@ -201,6 +202,8 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
     apply(next, false, panelGroups);
   });
   toggle = tool(line, tr("Filters"));
+  toggle->setIcon(icons::get(icons::Name::ListFilter));
+  toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   toggle->setObjectName("facetToggle");
   toggle->setCheckable(true);
   toggle->setChecked(true);
@@ -301,6 +304,7 @@ Search::Search(Catalog* c, MainWindow* win, bool readOnly)
   tree->setObjectName("navigationTree");
   tree->setAccessibleName(tr("Browse"));
   tree->setHeaderLabels({tr("Browse"), tr("Assets")});
+  tree->setIconSize(QSize(icons::side, icons::side));
   tree->header()->setStretchLastSection(false);
   tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
   tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
@@ -414,6 +418,11 @@ void Search::bind() {
   cardsButton->setDefaultAction(window->actions.at("view.cards"));
   tableButton->setDefaultAction(window->actions.at("view.table"));
   for (auto* b : {cardsButton, tableButton}) {
+    // The shared menu action must keep its radio indicator and no icon.
+    const auto icon = icons::get(b == cardsButton ? icons::Name::LayoutGrid : icons::Name::Table);
+    b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    b->setIcon(icon);
+    connect(b->defaultAction(), &QAction::changed, b, [b, icon] { b->setIcon(icon); });
     b->setAccessibleName(b->defaultAction()->iconText());
     connect(b, &QToolButton::clicked, this, [b] { b->setFocus(); });
   }
@@ -587,6 +596,7 @@ void Search::libraryNodes() {
     auto name = ref.name.empty() ? QDir(path).dirName() : QString::fromStdString(ref.name);
     const bool current = id == library;
     auto* node = current && tree->topLevelItemCount() ? tree->topLevelItem(0) : new Item(tree);
+    node->setIcon(0, icons::get(icons::Name::Library));
     node->setData(0, role, id);
     auto reason = window->connections->reason(ref.library_id);
     QString label = current ? tr("%1 (current)").arg(name) : name;
@@ -1190,6 +1200,12 @@ void Search::populate(const Json& payload) {
     vocabulary = payload.at("fields");
     auto make = [&](Item* parent, QString name, QString key, Json q = nullptr, QString count = {}) {
       auto* i = new Item(parent, {name, count});
+      static const QMap<QString, icons::Name> sections{
+          {"library", icons::Name::Library}, {"searches", icons::Name::Bookmark},
+          {"category", icons::Name::FolderTree}, {"tag", icons::Name::Tags},
+          {"source", icons::Name::Globe}, {"format", icons::Name::FileType}, {"trash", icons::Name::Trash2}};
+      const auto icon = sections.constFind(key);
+      if (icon != sections.cend()) i->setIcon(0, icons::get(*icon));
       i->setData(0, Key, key);
       if (!q.is_null()) i->setData(0, Qt::UserRole, QString::fromStdString(q.dump()));
       i->setExpanded(expanded.contains(key));
