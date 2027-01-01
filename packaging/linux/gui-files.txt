@@ -60,6 +60,9 @@ share/am/help/gui/diagnostics.md
 share/am/help/gui/files.md
 share/am/help/gui/filters.md
 share/am/help/gui/images/catalog.png
+share/am/help/gui/images/manage-categories.png
+share/am/help/gui/images/manage-fields.png
+share/am/help/gui/images/manage-tags.png
 share/am/help/gui/images/quick-start.png
 share/am/help/gui/import.md
 share/am/help/gui/index.md

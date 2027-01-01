@@ -1,3 +1,5 @@
+#include "am/application/metadata_service.hpp"
+#include "am/storage/db/sqlite.hpp"
 #include "window.hpp"
 #include "file_actions.hpp"
 #include "album.hpp"
@@ -19,6 +21,8 @@
 #include <QtTest>
 #include <QAccessible>
 #include <QDialogButtonBox>
+#include <QComboBox>
+#include <QCheckBox>
 #include <QDockWidget>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -46,6 +50,39 @@ bool studioFixture(const QString&, const QString&);
 bool storageWritable(const QString&);
 
 namespace {
+// Extend only the screen tour's synthetic library. Use distinct Maple owners
+// so its synonym overlaps, and two owners have different spellings of PLA.
+bool managerStudio(const QString& path) {
+  if (!studioFixture(path, qEnvironmentVariable("AM_VIEWER_IMAGES"))) return false;
+  const auto root = path.toStdU16String();
+  using Filter = am::catalog::query::ManagerFilter;
+  std::vector<std::string> ids;
+  {
+    auto reader = am::catalog::query::Service::open(root);
+    if (!reader) return false;
+    auto owners = reader->manager_assets({Filter::Kind::tags, {"maple"}});
+    if (!owners || owners->active.size() < 3) return false;
+    ids = std::move(owners->active);
+  }
+  am::library::OpenOptions options;
+  options.capabilities.emplace();
+  options.capabilities->mode = am::repository::StorageMode::full;
+  options.capabilities->filesystem = "synthetic test volume";
+  auto writer = am::catalog::Catalog::open(root, options);
+  if (!writer) return false;
+  am::metadata::Service service(*writer);
+  auto add = [&](const std::string& id, const char* tag) {
+    return service.execute({"tag", "add", id, {{"value", tag}}, {}, {}});
+  };
+  if (!add(ids[0], "Timber") || !add(ids[1], "PLA") || !add(ids[2], "pla") ||
+      !service.execute({"tag", "merge", "Maple", {{"tags", {"Timber"}}}, {}, {}}) ||
+      !service.execute({"category", "tree-set", "", {{"path", {"Furniture"}}}, {}, {}}) ||
+      !service.execute({"tag", "dict-set", "Unused", {{"display", "Unused"}}, {}, {}})) return false;
+  auto user = am::db::Connection::borrow(writer->library().database(am::library::DatabaseKind::userdata));
+  return bool(user.exec(R"sql(INSERT INTO field_defs(field_id,schema_revision,name,type,scopes,definition_json,created_at,updated_at)
+    VALUES('plugin:demo:shape',1,'Shape','plugin:demo:shape','["asset"]','{}','2026','2026'))sql"));
+}
+
 QString identity(QWidget* w) {
   return QString::fromLatin1(w->metaObject()->className()) + "/" + w->objectName();
 }
@@ -446,25 +483,161 @@ struct Tour {
 
   void dictionary(TagManager* manager, const QString& tab) {
     auto* tree = manager->findChild<QTreeView*>("managerList");
-    QTRY_VERIFY_WITH_TIMEOUT(tree->model()->rowCount() > 0, 30000);
-    tree->setCurrentIndex(tree->model()->index(0, 0));
-    visit(manager, tab);
+    auto* model = tree->model();
+    auto status = [&] { return manager->findChild<QLabel*>("managerStatus")->text(); };
+    QTRY_VERIFY2_WITH_TIMEOUT(model->rowCount() > 0, qPrintable(tab + " " + status()), 90000);
+    auto select = [&](QString label) {
+      auto items = model->match(model->index(0, 0), Qt::DisplayRole, label, 1, Qt::MatchExactly);
+      QVERIFY2(!items.empty(), qPrintable(tab + " " + label));
+      tree->setCurrentIndex(items.first());
+    };
+    if (tab == "Tags") select("Maple");
+    if (tab == "Categories") { select("Furniture"); tree->expandAll(); }
+    if (tab == "Fields") {
+      select("Shape");
+      QVERIFY(manager->findChild<QLabel*>("managerOwners")->text().contains("view only"));
+      QVERIFY(!manager->findChild<QPushButton*>("renameField")->isVisible());
+      visit(manager, tab, "plugin");
+      select("enum");
+    }
+    if (QTest::currentTestFailed()) return;
+    auto* show = manager->findChild<QPushButton*>("showAssets");
     if (tab == "Tags") {
-      modal(*manager, "tagDisplay", "spelling");
-    } else if (tab == "Categories") {
-      modal(*manager, "categoryAdd", "category");
-      modal(*manager, "categoryEdit", "editCategory");
-      modal(*manager, "categoryMove", "move");
-    } else if (tab == "Fields") {
-      modal(*manager, "defineField", "addField");
-      for (int i = 0; i < tree->model()->rowCount(); ++i) {
-        tree->setCurrentIndex(tree->model()->index(i, 0));
-        if (manager->findChild<QPushButton*>("addOption")->isEnabled()) break;
+      // Timber and Maple share one owner. Adding direct counts would give seven.
+      QTRY_COMPARE_WITH_TIMEOUT(show->text(), "Show 6 Assets", 90000);
+    }
+    visit(manager, tab);
+    auto menuFor = [&](QWidget* view, QString key) {
+      view->setFocus();
+      QTest::keyClick(view, Qt::Key_F10, Qt::ShiftModifier);
+      auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY2(menu, qPrintable(key));
+      visit(menu, key);
+      QTest::keyClick(menu, Qt::Key_Escape);
+    };
+    menuFor(tree, "managerMenu-" + tab);
+    auto* more = manager->findChild<QPushButton*>(tab == "Tags" ? "tagMore" :
+                                                tab == "Categories" ? "categoryMore" : "fieldMore");
+    QVERIFY(more && more->isVisible() && more->menu());
+    more->setFocus();
+    QTest::keyClick(more, Qt::Key_Down);
+    QTRY_VERIFY2_WITH_TIMEOUT(more->menu()->isVisible(), qPrintable(tab + status()), 30000);
+    visit(more->menu(), "more-" + tab);
+    QTest::keyClick(more->menu(), Qt::Key_Escape);
+    auto* search = manager->findChild<QLineEdit*>("managerSearch");
+    QVERIFY2(tree->width() * 5 >= manager->width() * 2, qPrintable(tab + " " +
+             QString::number(tree->width()) + "/" + QString::number(manager->width())));
+    search->setFocus();
+    auto form = [&](const char* command, QString key) {
+      auto* button = manager->findChild<QPushButton*>(command);
+      QVERIFY2(button && button->isEnabled(), command);
+      bool entered = false;
+      QTimer timer;
+      timer.setSingleShot(true);
+      QObject::connect(&timer, &QTimer::timeout, manager, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        entered = true;
+        auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+        visit(dialog, key);
+        if (key == "category") {
+          QTest::keyClick(dialog->findChild<QPushButton*>("moreOptions"), Qt::Key_Space);
+          auto* input = dialog->findChild<QLineEdit*>("categoryName");
+          QTest::keyClicks(input, "Chairs/Stools");
+          QVERIFY(dialog->findChild<QLabel*>("categoryPreview")->text().endsWith(" / Chairs/Stools"));
+          visit(dialog, key, "options");
+          QTimer::singleShot(0, dialog, [&] {
+            auto* picker = QApplication::activeModalWidget();
+            visit(picker, "chooseInside");
+            QTest::keyClick(picker, Qt::Key_Escape);
+          });
+          QTest::keyClick(dialog->findChild<QPushButton*>("chooseCategory"), Qt::Key_Space);
+        } else if (key == "replaceTag") {
+          auto* input = dialog->findChild<QLineEdit*>("tagDestination");
+          input->setText("MAPLE");
+          QTest::keyClick(input, Qt::Key_Return);
+          visit(dialog, key, "same-tag");
+        } else if (key == "addField") {
+          auto* type = dialog->findChild<QComboBox*>("fieldType");
+          type->setCurrentIndex(type->findData("decimal"));
+          dialog->findChild<QLineEdit*>("fieldName")->setText("Width");
+          dialog->findChild<QLineEdit*>("fieldMeasures")->setText("Length");
+          dialog->findChild<QLineEdit*>("fieldUnit")->setText("mm");
+          visit(dialog, key, "number");
+          type->setCurrentIndex(type->findData("enum"));
+          QTest::keyClick(dialog->findChild<QPushButton*>("moreOptions"), Qt::Key_Space);
+          visit(dialog, key, "list");
+        }
+        QTest::keyClick(dialog, Qt::Key_Escape);
+      });
+      if (!button->isVisible()) {
+        tree->setFocus();
+        QTest::keyClick(tree, Qt::Key_F10, Qt::ShiftModifier);
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        for (int i = 0; i < menu->actions().size(); ++i) {
+          QTest::keyClick(menu, Qt::Key_Down);
+          if (menu->activeAction() && menu->activeAction()->objectName() == command) break;
+        }
+        QVERIFY(menu->activeAction());
+        QCOMPARE(menu->activeAction()->objectName(), command);
+        timer.start(0);
+        QTest::keyClick(menu, Qt::Key_Return);
+      } else {
+        button->setFocus();
+        timer.start(0);
+        QTest::keyClick(button, Qt::Key_Space);
       }
-      modal(*manager, "renameField", "renameField");
-      modal(*manager, "undefineField", "removeField");
-      modal(*manager, "addOption", "addOption");
-      modal(*manager, "deprecateOption", "deprecate");
+      QVERIFY2(entered, command);
+    };
+    if (tab == "Tags") {
+      form("tagDisplay", "spelling");
+      form("tagUnlink", "unlink");
+      form("tagRemove", "removeTag");
+      form("replaceTags", "replaceTag");
+      select("Timber");
+      QTRY_COMPARE_WITH_TIMEOUT(show->text(), "Show 6 Assets", 90000);
+      visit(manager, tab, "synonym");
+      select("PLA");
+      visit(manager, tab, "mixed");
+      form("unifyTags", "unifySpelling");
+      tree->setFocus();
+      QTest::keyClick(tree, Qt::Key_Down, Qt::ShiftModifier);
+      auto* title = manager->findChild<QLabel*>("managerDetails");
+      QTRY_VERIFY2_WITH_TIMEOUT(title->text().contains("2 tags selected ·"), qPrintable(title->text() + status()), 90000);
+      visit(manager, tab, "multiple");
+      form("replaceTags", "replaceMain");
+    } else if (tab == "Categories") {
+      tree->expandAll();
+      form("categoryAdd", "category");
+      form("categoryEdit", "editCategory");
+      form("categoryMove", "move");
+      tree->setFocus();
+      QTest::keyClick(tree, Qt::Key_Down);
+      QCOMPARE(tree->currentIndex().data().toString(), "Seats");
+      QTimer::singleShot(0, manager, [&] {
+        auto* dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto* name = dialog->findChild<QLineEdit*>("categoryName");
+        name->setText("Furniture");
+        dialog->findChild<QLineEdit*>("categoryInside")->setText("Top level");
+        QTimer::singleShot(0, dialog, [&] {
+          auto* merge = QApplication::activeModalWidget();
+          QVERIFY(merge);
+          visit(merge, "merge");
+          QTest::keyClick(merge, Qt::Key_Escape);
+        });
+        QTest::keyClick(name, Qt::Key_Return);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+      });
+      QTest::keyClick(manager->findChild<QPushButton*>("categoryMove"), Qt::Key_Space);
+    } else {
+      form("defineField", "addField");
+      form("renameField", "renameField");
+      form("undefineField", "removeField");
+      form("addOption", "addOption");
+      menuFor(manager->findChild<QListWidget*>("fieldOptions"), "optionMenu");
+      form("deprecateOption", "deprecate");
     }
   }
 
@@ -477,7 +650,7 @@ struct Tour {
     QTemporaryDir dir(qEnvironmentVariable("AM_SCREEN_ROOT") + "/tour-XXXXXX");
     QVERIFY(dir.isValid());
     auto lib = dir.filePath("Design studio");
-    QVERIFY(studioFixture(lib, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    QVERIFY(managerStudio(lib));
     QSemaphore scanning, resume;
     WindowOptions options{dir.path(), dir.filePath("config"), false, {}, {}};
     options.configureImport = [&](auto& request) {
@@ -926,7 +1099,7 @@ struct Tour {
       exempt.insert(row.first());
     }
     if (!writable)
-      exempt.unite({"context-sourceTree", "spelling", "move", "editCategory", "category", "addField", "renameField", "removeField", "addOption",
+      exempt.unite({"more-Tags", "replaceTag", "unifySpelling", "unlink", "managerMenu-Tags", "optionMenu", "context-sourceTree", "spelling", "move", "editCategory", "category", "addField", "renameField", "removeField", "addOption",
                     "deprecate", "bulkPlan", "bulkProgress", "saveSearch", "renameSearch", "deleteSearch", "scanning",
                     "context-jobTable", "context-jobs", "technical", "backup", "renameLibrary", "import", "discard", "Overview", "Contents", "Suggestions",
                     "Matches", "Issues", "editor", "bulk", "Tags", "Categories", "Fields"});
@@ -950,4 +1123,173 @@ void exerciseScreens() {
   QVERIFY(QCoreApplication::installTranslator(&english));
   Tour tour;
   tour.run();
+}
+
+void exerciseManager() {
+  Tour tour;
+  QTemporaryDir dir(qEnvironmentVariable("AM_SCREEN_ROOT") + "/manager-XXXXXX");
+  const auto lib = dir.filePath("Studio");
+  QVERIFY(managerStudio(lib));
+  if (!storageWritable(lib)) return;
+  MainWindow w(WindowOptions{dir.path(), dir.filePath("config"), false, {}, {}});
+  w.show();
+  QTRY_VERIFY_WITH_TIMEOUT(w.ready(), 90000);
+  w.findChild<QAction*>(tour.album.theme == "dark" ? "theme.dark" : "theme.light")->trigger();
+  w.openLibrary(lib);
+  QTRY_VERIFY_WITH_TIMEOUT(w.findChild<DraftQueue*>()->editable(), 90000);
+  w.findChild<QAction*>("library.manage")->trigger();
+  auto* manager = w.findChild<TagManager*>();
+  QVERIFY(manager);
+  auto* tabs = manager->findChild<QTabBar*>();
+  for (int i = 0; i < 3; ++i) {
+    tabs->setFocus();
+    if (i) QTest::keyClick(tabs, Qt::Key_Right);
+    QCOMPARE(tabs->currentIndex(), i);
+    tour.dictionary(manager, tabs->tabText(i));
+    if (QTest::currentTestFailed()) return;
+  }
+  tour.album.finish();
+  if (QTest::currentTestFailed()) return;
+  manager->reveal("Maple", {});
+  auto* show = manager->findChild<QPushButton*>("showAssets");
+  QTRY_COMPARE_WITH_TIMEOUT(show->text(), "Show 6 Assets", 90000);
+  QTest::keyClick(show, Qt::Key_Space);
+  QTRY_COMPARE_WITH_TIMEOUT(w.findChild<Catalog*>()->model->total(), 6, 90000);
+  auto* replace = manager->findChild<QPushButton*>("replaceTags");
+  QTimer::singleShot(0, manager, [manager] {
+    auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(dialog);
+    auto close = qScopeGuard([dialog] { if (dialog->isVisible()) dialog->reject(); });
+    auto* input = dialog->findChild<QLineEdit*>("tagDestination");
+    input->setFocus();
+    QTest::keyClick(input, Qt::Key_Return);
+    auto* error = dialog->findChild<QLabel*>("formError");
+    QCOMPARE(error->text(), "Enter a tag.");
+    QTest::keyClicks(input, "MAPLE");
+    QTest::keyClick(input, Qt::Key_Return);
+    QCOMPARE(error->accessibleName(), "Unify Spelling");
+    QTest::keyClick(input, Qt::Key_Tab);
+    QTRY_VERIFY2_WITH_TIMEOUT(error->hasFocus(), qPrintable(error->text()), 5000);
+    QTimer::singleShot(0, manager, [] {
+      auto* form = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(form);
+      auto closeForm = qScopeGuard([form] { form->reject(); });
+      QCOMPARE(form->objectName(), "unifySpelling");
+      auto* field = form->findChild<QLineEdit*>("tagDestination");
+      QCOMPARE(field->text(), "MAPLE");
+      field->setText("Maple");
+      QTest::keyClick(field, Qt::Key_Return);
+      QVERIFY(form->findChild<QLabel*>("formError")->isVisible());
+    });
+    QTest::keyClick(error, Qt::Key_Return);
+  });
+  QTest::keyClick(replace, Qt::Key_Space);
+  if (QTest::currentTestFailed()) return;
+
+  auto* bulk = w.findChild<BulkController*>();
+  auto* list = manager->findChild<QTreeView*>("managerList");
+  auto* status = manager->findChild<QLabel*>("managerStatus");
+  auto press = [manager](const char* command) {
+    auto* b = manager->findChild<QPushButton*>(command);
+    QVERIFY2(b && b->isEnabled() && b->isVisible(), command);
+    b->setFocus();
+    QTest::keyClick(b, Qt::Key_Space);
+  };
+  auto cancelPlan = [&] {
+    QTRY_VERIFY2_WITH_TIMEOUT(w.findChild<QPushButton*>("startBulk") &&
+          w.findChild<QPushButton*>("startBulk")->isEnabled(), qPrintable(status->text()), 90000);
+    QTest::keyClick(w.findChild<QDialog*>("bulkPlan"), Qt::Key_Escape);
+    QTRY_VERIFY2_WITH_TIMEOUT(!bulk->busy() && !w.findChild<QDialog*>("bulkPlan") && replace->isEnabled(),
+                              qPrintable(status->text()), 90000);
+  };
+  QTimer::singleShot(0, manager, [] {
+    auto* form = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(form);
+    auto close = qScopeGuard([form] { form->reject(); });
+    QCOMPARE(form->objectName(), "spelling");
+    QTRY_VERIFY(form->findChild<QLineEdit*>("nameInput")->hasFocus());
+    QVERIFY(form->findChild<QPushButton*>("nameAction")->isDefault());
+  });
+  press("tagDisplay");
+  if (QTest::currentTestFailed()) return;
+  manager->reveal("PLA", {});
+  QTimer::singleShot(0, manager, [] {
+    auto* form = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(form);
+    auto close = qScopeGuard([form] { if (form->isVisible()) form->reject(); });
+    auto* spelling = form->findChild<QLineEdit*>("tagDestination");
+    spelling->setText("PLA");
+    QVERIFY(!form->findChild<QCheckBox*>("keepSynonym"));
+    QTest::keyClick(spelling, Qt::Key_Return);
+  });
+  press("unifyTags");
+  cancelPlan();
+  if (QTest::currentTestFailed()) return;
+  press("removeTags");
+  cancelPlan();
+  if (QTest::currentTestFailed()) return;
+  press("tagAdd");
+  QTRY_VERIFY2_WITH_TIMEOUT(manager->findChild<QPushButton*>("tagDisplay")->isVisible() && replace->isEnabled(),
+                            qPrintable(status->text()), 90000);
+  list->setFocus();
+  QTest::keyClick(list, Qt::Key_Down, Qt::ShiftModifier);
+  press("linkTags");
+  QTRY_VERIFY2_WITH_TIMEOUT(replace->isEnabled(), qPrintable(status->text()), 90000);
+  manager->reveal("Unused", {});
+  QCOMPARE(list->currentIndex().data().toString(), "Unused");
+  QTimer::singleShot(0, manager, [=] {
+    auto* form = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(form);
+    auto close = qScopeGuard([form] { if (form->isVisible()) form->reject(); });
+    auto* input = form->findChild<QLineEdit*>("tagDestination");
+    input->setText("Maple");
+    QVERIFY(bulk->editLibrary({"tag", "dict-remove", "Unused", am::metadata::Json::object(), {}, {}},
+                              [](QString error) { QVERIFY2(error.isEmpty(), qPrintable(error)); }));
+    QTest::keyClick(input, Qt::Key_Return);
+    QVERIFY(form->isVisible());
+    QTRY_VERIFY2_WITH_TIMEOUT(!bulk->busy() && list->currentIndex().data() != "Unused" && replace->isEnabled(),
+                             qPrintable(status->text() + list->currentIndex().data().toString()), 90000);
+    QTest::keyClick(input, Qt::Key_Return);
+    QCOMPARE(input->text(), "Maple");
+    QVERIFY(form->findChild<QLabel*>("formError")->text().contains("no longer available"));
+    QVERIFY(!bulk->busy());
+  });
+  press("replaceTags");
+  if (QTest::currentTestFailed()) return;
+
+  tabs->setFocus();
+  QTest::keyClick(tabs, Qt::Key_Right);
+  QTimer::singleShot(0, manager, [] {
+    auto* form = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    QVERIFY(form);
+    auto* input = form->findChild<QLineEdit*>("categoryName");
+    QTest::keyClicks(input, "A/B");
+    QTest::keyClick(input, Qt::Key_Return);
+  });
+  press("categoryAdd");
+  QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "A/B", 90000);
+  QVERIFY(!manager->findChild<QPushButton*>("categoryMove")->isVisible());
+  list->setFocus();
+  QTest::keyClick(list, Qt::Key_F10, Qt::ShiftModifier);
+  auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+  QVERIFY(menu);
+  QTest::keyClick(menu, Qt::Key_Up);
+  QVERIFY(menu->activeAction());
+  QCOMPARE(menu->activeAction()->objectName(), "categoryRemove");
+  QTest::keyClick(menu, Qt::Key_Return);
+  QTRY_VERIFY2_WITH_TIMEOUT(list->currentIndex().data() != "A/B", qPrintable(status->text()), 90000);
+  tabs->setFocus();
+  QTest::keyClick(tabs, Qt::Key_Left);
+  QCOMPARE(tabs->currentIndex(), 0);
+  press("managerRefresh");
+  QTRY_VERIFY2_WITH_TIMEOUT(replace->isEnabled(), qPrintable(status->text()), 90000);
+  replace->setFocus();
+  QTest::keyClick(replace, Qt::Key_F10, Qt::ShiftModifier);
+  QVERIFY(!QApplication::activePopupWidget());
+  auto* search = manager->findChild<QLineEdit*>("managerSearch");
+  search->setFocus();
+  QTest::keyClicks(search, "Handmade");
+  press("newTag");
+  QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Handmade", 90000);
+  QVERIFY(w.close());
 }

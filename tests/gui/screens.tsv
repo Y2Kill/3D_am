@@ -119,21 +119,22 @@ applicationPicker	applications.cpp setWindowTitle(choose ? tr("Choose Applicatio
 applicationTypes	applications.hpp class Types final : public QDialog {
 applicationTypes	applications.cpp setWindowTitle(tr("File Types"));
 settingsGeneral	settings.cpp pages->addWidget(page);
+replaceTag	tag_manager.cpp class Form final : public QDialog {
+addField	tag_manager.cpp setWindowTitle(title);
 Tags	tag_manager.cpp setWindowTitle(tr("Manage Tags & Categories"));
 Tags	tag_manager.cpp tabs->addTab(tr("Tags"));
 Categories	tag_manager.cpp tabs->addTab(tr("Categories"));
 Fields	tag_manager.cpp tabs->addTab(tr("Fields"));
-unlink	tag_manager.cpp QInputDialog::getItem(this, tr("Unlink"), tr("Synonym"), names, 0, false);
-category	tag_manager.cpp QDialog dialog(this);
-category	tag_manager.cpp dialog.setWindowTitle(add ? tr("Add Path") : tr("Display Name and Order"));
-addField	tag_manager.cpp QDialog dialog(this);
-addField	tag_manager.cpp dialog.setWindowTitle(tr("Add Field"));
-deprecate	tag_manager.cpp QDialog dialog(this);
-deprecate	tag_manager.cpp dialog.setWindowTitle(tr("Deprecate Option"));
-addOption	tag_manager.cpp QDialog dialog(this);
-addOption	tag_manager.cpp dialog.setWindowTitle(tr("Add Option"));
-move	tag_manager.cpp QInputDialog dialog(this);
-move	tag_manager.cpp dialog.setWindowTitle(tr("Rename / Move Branch"));
+managerMenu-Tags	tag_manager.cpp tree->setContextMenuPolicy(Qt::CustomContextMenu);
+more-Tags	tag_manager.cpp b->setMenu(menus[id] = new QMenu(b));
+managerMenu-Tags	tag_manager.cpp auto* menu = new QMenu(view);
+spelling	tag_manager.cpp rules::requestName(this, "spelling", tr("Change Label"), tr("Display in library"), tr("Set"),
+removeTag	tag_manager.cpp !rules::ask(this, "removeTag", tr("Remove from Dictionary"),
+merge	tag_manager.cpp if (!rules::ask(&form, "merge", tr("Merge Branches"),
+renameField	tag_manager.cpp rules::requestName(this, "renameField", tr("Rename Field"), tr("Field name"), tr("Rename"),
+optionMenu	tag_manager.cpp options->setContextMenuPolicy(Qt::CustomContextMenu);
+removeField	tag_manager.cpp if (!rules::ask(this, "removeField", tr("Remove Definition"),
+deprecate	tag_manager.cpp if (!rules::ask(this, "deprecate", tr("Deprecate Option"),
 Tags	tag_manager.hpp class TagManager final : public QDialog {
 start	window.cpp setWindowTitle(tr("Asset catalog"));
 navigation	window.cpp auto* dock = new QDockWidget(title, this);
@@ -174,11 +175,6 @@ discardAsset	new_asset.cpp if (!rules::ask(this, "discardAsset", tr("Discard New
 stopRestore	restore_dialog.cpp if (!rules::ask(this, "stopRestore", tr("Stop and Close"),
 saveSearch	search.cpp rules::requestName(this, adding ? "saveSearch" : "renameSearch",
 deleteSearch	search.cpp if (op == "remove" && !rules::ask(this, "deleteSearch", tr("Delete Saved Search"),
-spelling	tag_manager.cpp rules::requestName(this, "spelling", tr("Set Main Spelling"), tr("Display in library"), tr("Set"),
-removeTag	tag_manager.cpp !rules::ask(this, "removeTag", tr("Remove from Dictionary"),
-merge	tag_manager.cpp if (!rules::ask(this, "merge", tr("Merge Branches"),
-renameField	tag_manager.cpp rules::requestName(this, "renameField", tr("Rename Field"), tr("Field name"), tr("Rename"),
-removeField	tag_manager.cpp if (!rules::ask(this, "removeField", tr("Remove Definition"),
 closeJobs	window.cpp rules::Question box(this, "closeJobs", tr("Active Jobs"),
 deleteWorkspace	window.cpp if (!rules::ask(this, "deleteWorkspace", tr("Delete Workspace"),
 saveWorkspace	window.cpp const auto name = rules::requestName(this, adding ? "saveWorkspace" : "renameWorkspace",

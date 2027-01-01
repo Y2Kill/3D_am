@@ -23,7 +23,7 @@ jobs|Remove from history|jobs.remove jobs.pause jobs.retry jobs.resume jobs.canc
 jobs|Wait and close|wait closeJobs
 backup|Back Up Library|backup library.backup
 backup|Restore Selected Assets|library.restore restore stopRestore
-manage-tags|Manage tags and categories|library.manage Tags Categories Fields addField addOption category editCategory deprecate merge move removeField removeTag renameField spelling unlink context-chip
+manage-tags|Manage tags and categories|library.manage Tags Categories Fields managerMenu-Tags managerMenu-Categories managerMenu-Fields more-Tags more-Categories more-Fields optionMenu chooseInside replaceTag replaceMain unifySpelling addField addOption category editCategory deprecate merge move removeField removeTag renameField spelling unlink context-chip
 trash|Delete Permanently|library.show_trash library.empty_trash asset.trash asset.restore asset.purge trashConfirm moveToTrash
 viewer|Asset viewer|asset.open asset.new_window separate viewer
 preview|Preview|preview context-preview context-previewTitle context-viewer view.preview asset.set_cover
