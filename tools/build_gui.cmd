@@ -93,9 +93,9 @@ exit /b %AM_RESULT%
 python -I tools\qt\fetch_qt.py %QT_MODE% %QT_LUPDATE% || exit /b 1
 cmake --preset %PRESET% %CI_CONFIG% %PYTHON_CONFIG% || exit /b 1
 cmake --build --preset %PRESET% --target am-gui am_gui_tests am_cli || exit /b 1
-rem Qt's resource table and empty automoc units for inline QTests have no includes.
+rem Qt's resource tables and empty automoc units for inline QTests have no includes.
 ninja -C "%ROOT%\build\%PRESET%" -t deps > "%TMP%\am-gui-deps.txt" || exit /b 1
-findstr /C:"#deps 0," "%TMP%\am-gui-deps.txt" | findstr /V /B /C:"tests/gui/CMakeFiles/am_gui_tests.dir/am_gui_tests_autogen/mocs_compilation.cpp.obj:" /C:"tests/gui/CMakeFiles/am_view_tests.dir/am_view_tests_autogen/mocs_compilation.cpp.obj:" /C:"src/application/gui/CMakeFiles/am-gui.dir/.qt/rcc/qrc_am-gui_translations.cpp.obj:"
+findstr /C:"#deps 0," "%TMP%\am-gui-deps.txt" | findstr /V /B /C:"tests/gui/CMakeFiles/am_gui_tests.dir/am_gui_tests_autogen/mocs_compilation.cpp.obj:" /C:"tests/gui/CMakeFiles/am_view_tests.dir/am_view_tests_autogen/mocs_compilation.cpp.obj:" /C:"src/application/gui/CMakeFiles/am-gui.dir/.qt/rcc/qrc_am-gui_translations.cpp.obj:" /C:"src/application/gui/CMakeFiles/am-gui.dir/.qt/rcc/qrc_app_icons.cpp.obj:" /C:"tests/gui/CMakeFiles/am_gui_tests.dir/.qt/rcc/qrc_test_icons.cpp.obj:"
 if not errorlevel 1 (
   echo ERROR: Ninja recorded no header dependencies for a source file.
   exit /b 1
