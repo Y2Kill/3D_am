@@ -92,6 +92,8 @@ struct UserConfig {
   std::map<std::string, std::string> keys;
   ThumbnailSizes thumbnail_sizes = default_thumbnail_sizes;
   bool invalid_sizes = false;
+  bool blur_sensitive = false;
+  std::vector<std::string> sensitive_tags{"nsfw"};
   bool show_tooltips = true;
   bool ask_before_trash = true;
   std::string write_changes = "on_leave";

@@ -65,3 +65,9 @@ Choose **Set as Cover** above the picture to use the selected image on the catal
 With **Cover** set to *automatic*, the catalog tries images in order of file size, largest first. **Set as Cover** is disabled for the current cover, including an automatic one. Choose a different image to change it.
 
 When you [add files](files.md#add-files), the current automatic image is saved as the cover in the same change. A larger addition will then leave the cover in place. If the image has an unrecognized file type and cannot be saved as a cover, a warning lets you decide whether to continue. An Asset without a picture gets an automatic cover when an image becomes available. An unsaved cover choice stays in your draft.
+
+## Sensitive pictures
+
+With [blurring enabled](catalog-settings.md#sensitive-assets), select **Show** on a blurred picture to see this asset until you change the selection. This includes its other pictures and 3D views. **Show 3D** starts the model first. Select **Show** on its rendered frame to reveal it.
+
+While the app checks tags, pictures stay blurred. If it cannot check the tags, you can still choose **Show**. Cards, table thumbnails and the Edit Details cover stay blurred. The setting and the files stay unchanged.

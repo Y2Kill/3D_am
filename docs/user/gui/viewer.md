@@ -36,3 +36,7 @@ In the image pane, use **Previous image**, **Next image** or the list below the 
 A [project picture](preview.md#project-pictures) has a caption below the image. For 3MF, use **2D** to see the saved plate picture and **3D** to return to the model. Both viewer windows keep the selected view when they open.
 
 For a regular image, choose **Set as Cover** above the picture. With the default [write setting](diagnostics.md#write-changes), moving to another Asset or closing the viewer writes the draft in the background.
+
+## Sensitive pictures
+
+Select [Show](preview.md#sensitive-pictures) to reveal the current asset in this viewer. Opening a viewer from an already revealed preview carries that choice over. Each viewer then navigates independently. Moving to another asset and back restores the blur.

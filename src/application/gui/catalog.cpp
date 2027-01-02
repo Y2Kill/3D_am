@@ -36,6 +36,55 @@
 #include <cmath>
 #include <utility>
 
+static QImage obscuredPicture(const QImage& image) {
+  if (image.isNull()) return {};
+  if (image.format() != QImage::Format_RGBA8888 && image.format() != QImage::Format_RGBA8888_Premultiplied)
+    return obscuredPicture(image.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
+  // Hypothesis: eight area averages across the long edge, then soften
+  // adjacent cells. Keep all intermediate pixels premultiplied.
+  constexpr int cells = 8;
+  const auto grid = image.size().scaled(cells, cells, Qt::KeepAspectRatio).expandedTo({1, 1});
+  QImage small(grid, QImage::Format_ARGB32_Premultiplied);
+  const bool premultiplied = image.format() == QImage::Format_RGBA8888_Premultiplied;
+  for (int y = 0; y < grid.height(); ++y) {
+    const int y0 = y * image.height() / grid.height();
+    const int y1 = std::max(y0 + 1, (y + 1) * image.height() / grid.height());
+    for (int x = 0; x < grid.width(); ++x) {
+      const int x0 = x * image.width() / grid.width();
+      const int x1 = std::max(x0 + 1, (x + 1) * image.width() / grid.width());
+      quint64 red = 0, green = 0, blue = 0, alpha = 0;
+      for (int j = y0; j < y1; ++j) {
+        const auto* p = image.constScanLine(j) + 4 * x0;
+        for (int i = x0; i < x1; ++i, p += 4) {
+          const auto weight = premultiplied ? 255 : p[3];
+          red += p[0] * weight;
+          green += p[1] * weight;
+          blue += p[2] * weight;
+          alpha += p[3];
+        }
+      }
+      const quint64 n = quint64(x1 - x0) * (y1 - y0);
+      small.setPixel(x, y, qRgba(int(red / (255 * n)), int(green / (255 * n)),
+                                 int(blue / (255 * n)), int(alpha / n)));
+    }
+  }
+  return small.scaled((grid / 2).expandedTo({1, 1}), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
+#ifdef AM_HELP_TESTING
+std::function<void(PicturePlace, const QImage&, const QImage&)> observePicture;
+#endif
+
+QImage pictureForPaint(const QImage& image, bool obscure, PicturePlace place) {
+  auto result = obscure ? obscuredPicture(image) : image;
+#ifdef AM_HELP_TESTING
+  if (observePicture) observePicture(place, image, result);
+#else
+  Q_UNUSED(place);
+#endif
+  return result;
+}
+
 namespace {
 using Model = AssetListModel;
 constexpr std::array<int, 5> sortable{Model::Title, Model::Size, Model::Files, Model::Added, Model::Modified};
@@ -145,7 +194,7 @@ int captionLines(const app::CardFields& fields, bool tags) {
 }
 
 void paintPreview(QPainter* p, const QStyleOptionViewItem& option, QRect preview,
-                  const AssetRow& a, const Cover* cover) {
+                  const AssetRow& a, const Cover* cover, bool obscure, PicturePlace place) {
   const auto& pal = option.palette;
   p->setPen(Qt::NoPen);
   p->setBrush(pal.alternateBase());
@@ -153,7 +202,8 @@ void paintPreview(QPainter* p, const QStyleOptionViewItem& option, QRect preview
   if (cover && !cover->image.isNull()) {
     auto size = cover->image.size().scaled(preview.size(), Qt::KeepAspectRatio);
     const auto scale = p->device()->devicePixelRatioF();
-    auto scaled = cover->image.scaled(size * scale, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    auto scaled = pictureForPaint(cover->image, obscure, place).scaled(
+        size * scale, obscure ? Qt::IgnoreAspectRatio : Qt::KeepAspectRatio, Qt::SmoothTransformation);
     scaled.setDevicePixelRatio(scale);
     p->drawImage(preview.center() - QPoint(size.width()/2, size.height()/2), scaled);
   } else {
@@ -223,7 +273,8 @@ public:
     p->save();
     p->setClipRect(preview);
     p->setRenderHint(QPainter::Antialiasing);
-    paintPreview(p, option, preview, model.row(idx.row()), model.cover(idx.row()));
+    paintPreview(p, option, preview, model.row(idx.row()), model.cover(idx.row()),
+                 model.pictureState(idx.row()) != PictureState::clear, PicturePlace::table);
     p->restore();
   }
 };
@@ -263,7 +314,8 @@ public:
     const auto lookup = trace ? watch.nsecsElapsed() : 0;
     const auto* cover = catalog ? catalog->model->cover(row) : nullptr;
     const auto previewStart = trace ? watch.nsecsElapsed() : 0;
-    paintPreview(p, option, z.preview, a, cover);
+    paintPreview(p, option, z.preview, a, cover, catalog && catalog->model->pictureState(row) != PictureState::clear,
+                 PicturePlace::card);
     if (cover && cover->isModel()) {
       p->save();
       p->setFont(z.small);
@@ -639,6 +691,7 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
     if (tipIndex.row() == row) refreshTip();
   });
   connect(model, &Model::stale, this, [this] {
+    model->refreshPictures();
     window->drafts->reloadValues();
     // Resetting the model closes full view. Keep browsing until it closes.
     if (inspector && ((inspector->viewer && inspector->viewer->isVisible()) ||
@@ -674,7 +727,18 @@ Catalog::Catalog(MainWindow* owner, AssetListModel* initialModel) : QWidget(owne
   });
   qApp->installEventFilter(this);
 }
+void Catalog::applySensitive() {
+  const auto& config = window->settings().data;
+  model->configurePictures(config.blur_sensitive ? config.sensitive_tags : std::vector<std::string>{});
+}
 void Catalog::bind() {
+  model->draftTags = [this](const QString& id) -> const TagKeys& { return window->drafts->projectedTags(id); };
+  connect(window->drafts, &DraftQueue::committed, model, &Model::refreshPictures);
+  connect(window->drafts, &DraftQueue::changed, this, [this](const QString& id) {
+    if (model->filteringPictures() && !id.isEmpty()) emit model->picturesChanged();
+  });
+  connect(model, &Model::picturesReset, this, [this] { viewportTimer.start(); });
+  connect(model, &Model::picturesChanged, this, [this] { view()->viewport()->update(); });
   searchBar->bind();
   updatePresets();
 }
@@ -1168,6 +1232,15 @@ void Catalog::updateVisible() {
   if (!model->rowCount()) return;
   const bool enabled = !isTable() || !table->isColumnHidden(Model::Thumbnail);
   const int pixels = (isTable() ? heightChoice : cards->gridSize().width() - 26) * view()->devicePixelRatioF() > 256 ? 512 : 256;
+  if (model->filteringPictures()) {
+    model->inspected.clear();
+    auto include = [this](Inspector* pane) {
+      if (pane && pane->row >= 0 && pane->row < model->rowCount()) model->inspected.insert(pane->row);
+    };
+    include(inspector);
+    for (auto* host : {inspector->viewer.data(), inspector->separate.data()})
+      if (host && host->isVisible()) include(host->findChild<Inspector*>());
+  }
   model->visible(first, last, enabled ? pixels : 0, isTable() || tags, selection->currentIndex().row(),
                  !isTable() && fields.tooltips && window->settings().data.show_tooltips ? tipIndex.row() : -1);
   if (job == Idle && model->more() && !view()->verticalScrollBar()->isSliderDown() &&

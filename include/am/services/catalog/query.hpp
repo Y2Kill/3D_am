@@ -4,6 +4,7 @@
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <map>
+#include <set>
 #include <optional>
 #include <stop_token>
 #include <vector>
@@ -133,6 +134,7 @@ class Service {
   Result<ManagerValues> manager_values(const Execution& = {});
   Result<ManagerAssets> manager_assets(const ManagerFilter&, const Execution& = {});
   Result<Json> editor_selection(const std::vector<std::string>& ids, const Execution& = {});
+  Result<std::set<std::string>> tag_keys(const std::vector<std::string>& tags, const Execution& = {});
   Result<EditorValues> editor_values(const Execution& = {});
   // The editor consumes the whole vocabulary in one snapshot.
   Result<SourceHints> all_source_hints(const Execution& = {});

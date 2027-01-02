@@ -1,6 +1,7 @@
 #include "translations.hpp"
 #include "am/application/catalog_session.hpp"
 #include "asset_model.hpp"
+#include "am/foundation/tag_key.hpp"
 #include "window.hpp"
 #include <utility>
 #include <QCoreApplication>
@@ -77,9 +78,18 @@ Page unpack(const Json& reply, const LibrarySet& set = {}) {
   if (!reply.at("next_cursor").is_null()) page.cursor = reply.at("next_cursor").get<std::string>();
   return page;
 }
-AssetDetails unpackDetails(const Json& r) {
+AssetDetails unpackDetails(const Json& r, const std::shared_ptr<const TagKeys>& sensitive) {
   AssetDetails d;
   if (r.at("type") != "asset") return d;
+  if (sensitive && r.at("tags").is_array()) {
+    d.sensitive = sensitive;
+    d.known = true;
+    for (const auto& tag : r.at("tags")) {
+      auto key = am::unicode::tag_search_key(tag.get_ref<const std::string&>());
+      if (!key) { d.known = false; break; }
+      d.confirmed.insert(std::move(*key));
+    }
+  }
   auto tags = strings(r.at("tags"));
   for (const auto& tag : strings(r.at("suggested_tags"))) tags.append("? " + tag);
   d.tags = tags.join(", ");
@@ -512,6 +522,8 @@ void AssetListModel::start(const QString& root, const QString& library, const QS
   readers->info.reset(readers->libraryEpoch);
   queryStop = {};
   beginResetModel();
+  inspected.clear();
+  if (filteringPictures()) dictionary = std::make_shared<Dictionary>();
   rows.clear();
   pending.clear();
   extra.clear();
@@ -675,6 +687,34 @@ void AssetListModel::invalidateFiles(const QString& library, const QString& asse
   }
 }
 
+void AssetListModel::configurePictures(std::vector<std::string> tags, bool force) {
+  if (!force && sensitiveTags == tags) return;
+  sensitiveTags = std::move(tags);
+  dictionary = filteringPictures() ? std::make_shared<Dictionary>() : nullptr;
+  viewStop.request_stop();
+  extra.clear();
+  requested.clear();
+  emit picturesReset();
+  emit picturesChanged();
+}
+
+PictureState AssetListModel::pictureState(int n) const {
+  if (!filteringPictures()) return PictureState::clear;
+  const auto* d = details(n);
+  if (!d) return PictureState::pending;
+  if (!d->known) return PictureState::unavailable;
+  const auto matches = [&](const TagKeys& keys) {
+    return std::ranges::any_of(keys, [&](const auto& key) { return d->sensitive->contains(key); });
+  };
+  if (matches(d->confirmed)) return PictureState::hidden;
+  const auto& a = rows.at(n);
+  if (a.library == libraryId) {
+    if (draftState != PictureState::clear) return draftState;
+    if (a.edit != AssetRow::Clean && draftTags && matches(draftTags(a.id))) return PictureState::hidden;
+  }
+  return PictureState::clear;
+}
+
 void AssetListModel::visible(int first, int last, int edge, bool tags, int current, int tipRow) {
   const int end = edge ? std::min(rowCount() - 1, last + (last - first + 1)) : -1;
   for (auto it = pending.begin(); it != pending.end();) {
@@ -729,7 +769,8 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
   }
   nextModel();
   QSet<int> needed;
-  if (tags) for (int n = first; n <= last; ++n) needed.insert(n);
+  if (filteringPictures()) needed = inspected;
+  if (tags || (edge && filteringPictures())) for (int n = first; n <= last; ++n) needed.insert(n);
   if (current >= 0 && current < rowCount()) needed.insert(current);
   if (tipRow >= first && tipRow <= last && tipRow >= 0) needed.insert(tipRow);
   if (needed == requested) return;
@@ -746,18 +787,31 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
     std::vector<std::string> ids;
     for (int n : batch) ids.push_back(rows[n].id.toStdString());
     readers->run(this, readers->views, "view", viewStop.get_token(),
-      [ids](Session& s, std::stop_token stop) {
+      [ids, source, cache = dictionary, names = sensitiveTags](Session& s, std::stop_token stop) {
+        std::shared_ptr<const TagKeys> keys;
+        if (cache) {
+          auto& saved = (*cache)[source];
+          if (!saved) saved = std::make_shared<TagKeys>(take(s.tag_keys(names, stop)));
+          keys = saved;
+        }
         const auto doc = take(s.view(ids, stop));
         QList<AssetDetails> result;
-        for (const auto& r : doc.at("rows")) result.append(unpackDetails(r));
+        for (const auto& r : doc.at("rows")) result.append(unpackDetails(r, keys));
         return result;
       }, [this, batch](const QList<AssetDetails>& result) {
         for (qsizetype i = 0; i < batch.size(); ++i) {
           extra.insert(batch[i], result[i]);
-          emit dataChanged(index(batch[i], Title), index(batch[i], Modified));
+          emit dataChanged(index(batch[i], Title), index(batch[i], filteringPictures() ? Thumbnail : Modified));
         }
+        if (filteringPictures()) emit picturesChanged();
         emit detailsReady();
-      }, [this](QString error, bool) { emit failed(error); }, source);
+      }, [this, batch](QString error, bool) {
+        if (filteringPictures()) {
+          for (int n : batch) extra.insert(n, AssetDetails{});
+          emit picturesChanged();
+        }
+        emit failed(error);
+      }, source);
   }
 }
 

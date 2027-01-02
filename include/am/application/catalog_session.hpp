@@ -72,6 +72,9 @@ class CatalogSession {
   Result<Document> editor_selection(const std::vector<std::string>& ids, std::stop_token stop) {
     return reader_.editor_selection(ids, {stop, {}});
   }
+  Result<std::set<std::string>> tag_keys(const std::vector<std::string>& tags, std::stop_token stop) {
+    return reader_.tag_keys(tags, {stop, {}});
+  }
   Result<Document> view(const std::vector<std::string>& ids, std::stop_token = {});
   Result<Thumbnail> thumbnail(std::string_view asset_id, int size, std::stop_token = {});
   Result<Thumbnail> gui_thumbnail(std::string_view id, int edge, std::stop_token stop) {

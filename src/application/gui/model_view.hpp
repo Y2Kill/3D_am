@@ -17,11 +17,15 @@ class ModelView final : public QWidget {
   void useRenderer(model::Renderer* value) { Q_ASSERT(!bound_); renderer_ = value; }
   model::Renderer* backend() const { return renderer_; }
   void fit();
+  bool obscured = false;
+  bool hasFrame() const { return !image_.isNull(); }
+
   void addViews(QMenu*);
   static bool handles(const QKeyEvent&);
  signals:
   void opened();
   void rendered();
+  void frameCleared();
   void uploadingChanged(bool active);
   void failed(QString);
   void menuRequested(QPoint);

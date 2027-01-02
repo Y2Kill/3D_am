@@ -1081,6 +1081,11 @@ struct Tour {
     auto* explanation = viewer->findChild<QLabel*>("previewReason");
     QTRY_VERIFY2_WITH_TIMEOUT(caption && caption->isVisible(),qPrintable(explanation->text()),90000);
     visit(viewer,"viewer","project picture");
+    c->model->configurePictures({"Seating", "Wood"});
+    auto* reveal = viewer->findChild<QWidget*>("imageCanvas")->findChild<QPushButton*>("showSensitive");
+    QTRY_VERIFY2_WITH_TIMEOUT(reveal->isVisible(), qPrintable(caption->accessibleName()), 90000);
+    visit(viewer,"viewer","sensitive picture");
+    c->model->configurePictures({});
     viewerFiles->setCurrentItem(emptyProject);
     QTRY_VERIFY2_WITH_TIMEOUT(explanation->text() == "No picture is saved in this project.",
                               qPrintable(explanation->text()),90000);

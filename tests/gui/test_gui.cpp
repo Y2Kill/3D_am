@@ -68,7 +68,7 @@ void checkCopies(QString scenario);
 #include <cstdint>
 bool thumbnailGrid(const QString&, std::uint32_t);
 bool thumbnailFixture(const QString&, const QString&);
-bool projectFixture(const QString&);
+bool projectFixture(const QString&, bool sensitive = false);
 bool surfaceFixture(const QString&, bool obj, bool threeMf);
 #include <QWindow>
 struct Frames final : model::Renderer {
@@ -1344,7 +1344,17 @@ private slots:
     QSignalSpy preview(catalog->inspector, &Inspector::imageReady);
     catalog->selection->setCurrentIndex(catalog->model->index(selected, 0), QItemSelectionModel::ClearAndSelect);
     QTRY_VERIFY_WITH_TIMEOUT(catalog->inspector->files->topLevelItemCount() > 0, waitMs);
-    if (hasImage) QTRY_VERIFY_WITH_TIMEOUT(!preview.isEmpty(), waitMs);
+    if (hasImage) {
+      QTRY_VERIFY_WITH_TIMEOUT(!preview.isEmpty(), waitMs);
+      QTRY_VERIFY2_WITH_TIMEOUT(catalog->model->details(selected), qPrintable(QString::number(selected)), waitMs);
+      const auto tag = catalog->model->details(selected)->tags.section(", ", 0, 0);
+      QVERIFY(!tag.isEmpty());
+      catalog->model->configurePictures({tag.toStdString()});
+      auto* show = catalog->inspector->preview->findChild<QWidget*>("imageCanvas")->findChild<QPushButton*>("showSensitive");
+      QTRY_VERIFY2_WITH_TIMEOUT(show->isVisible(), qPrintable(tag + window.windowTitle()), waitMs);
+      check("showSensitive", show);
+      catalog->model->configurePictures({});
+    }
     auto* navigation = catalog->searchBar->tree;
     const auto formats = navigation->findItems("Formats", Qt::MatchRecursive | Qt::MatchExactly);
     QVERIFY(!formats.isEmpty());
@@ -1529,6 +1539,8 @@ private slots:
               check("writeTiming", timing);
             if (auto* layout = stack->currentWidget()->findChild<QWidget*>("dockLayout"))
               check("dockLayout", layout->findChild<QCheckBox*>());
+            if (auto* blur = stack->currentWidget()->findChild<QCheckBox*>("blurSensitive"))
+              check("sensitiveAssets", blur);
             if (auto* preview = stack->currentWidget()->findChild<QWidget*>("settingsPreview"))
               check("settingsPreview", preview->findChild<QComboBox*>());
             if (auto* rows = stack->currentWidget()->findChild<QWidget*>("rowHeights"))
@@ -1808,6 +1820,67 @@ private slots:
       {"File", "View/Panels", "View/Toolbars", "View/Theme", "Workspace", "Help", "File/Settings", "Asset/Copy"}}));
   }
 
+  void sensitiveSettings() {
+    app::UserConfig data;
+    const std::string old = "version=1\ntheme='light'\nworkspace='Default'\nlibrary_id=''\n";
+    QVERIFY(app::parse_config(File::ui, old, data));
+    QVERIFY(!data.blur_sensitive && data.sensitive_tags == std::vector<std::string>{"nsfw"});
+    QVERIFY(app::parse_config(File::ui, old + "[sensitive_assets]\nblur='yes'\ntags=[4]", data));
+    QVERIFY(!data.blur_sensitive && data.sensitive_tags == std::vector<std::string>{"nsfw"});
+    const auto custom = old + "[sensitive_assets]\nblur=true\ntags=['ＮＳＦＷ','  nsfw ','  ']\nextra=42";
+    QVERIFY(app::parse_config(File::ui, custom, data, true));
+    QVERIFY(data.blur_sensitive && data.sensitive_tags == std::vector<std::string>{"ＮＳＦＷ"});
+    data.sensitive_tags.clear();
+    auto serialized = app::format_config(File::ui, data, custom);
+    QVERIFY(serialized && serialized->find("extra = 42") != std::string::npos);
+    QVERIFY(app::parse_config(File::ui, *serialized, data) && data.sensitive_tags.empty());
+    QTemporaryDir dir(root + "/sensitive-settings-XXXXXX");
+    auto options = startup(dir.path());
+    MainWindow w(options);
+    w.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(w.ready(), qPrintable(w.windowTitle()), waitMs);
+    auto* toggle = action(w, "view.blur_sensitive");
+    QVERIFY(toggle && toggle->isEnabled() && toggle->isCheckable() && !toggle->isChecked() && toggle->shortcut().isEmpty());
+    QTimer::singleShot(0, &w, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      QVERIFY(dialog);
+      auto close = qScopeGuard([dialog] { dialog->reject(); });
+      auto* nav = dialog->findChild<QListWidget*>();
+      nav->setCurrentRow(2);
+      auto* section = dialog->findChild<QWidget*>("sensitiveAssets");
+      QVERIFY(section && section->isVisible());
+      auto* edit = section->findChild<QLineEdit*>("tagInput");
+      auto* apply = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply);
+      auto* blur = section->findChild<QCheckBox*>("blurSensitive");
+      QTest::keyClick(blur, Qt::Key_Space);
+      auto* remove = section->findChild<QPushButton*>("chipAction");
+      QVERIFY(remove);
+      QCOMPARE(remove->parentWidget()->parentWidget(), edit->parentWidget());
+      QTest::keyClick(remove, Qt::Key_Space);
+      QVERIFY(section->findChild<QLabel*>("noSensitiveTags")->isVisible());
+      edit->setFocus();
+      QTest::keyClicks(edit, "Wood");
+      QTest::keyClick(edit, Qt::Key_Return);
+      QVERIFY(edit->text().isEmpty() && dialog->isVisible() && !toggle->isChecked());
+      QTest::keyClicks(edit, "oak");
+      QVERIFY(apply->isEnabled());
+      QTest::keyClick(apply, Qt::Key_Space);
+      QVERIFY(toggle->isChecked());
+      QTest::keyClick(blur, Qt::Key_Space);
+    });
+    action(w, "file.settings")->trigger();
+    QVERIFY(toggle->isChecked());
+    const std::vector<std::string> expected{"Wood","oak"};
+    QCOMPARE(w.settings().data.sensitive_tags, expected);
+    toggle->trigger();
+    QVERIFY(!w.settings().data.blur_sensitive);
+    // On Windows an open reader can prevent QSaveFile from replacing ui.toml.
+    QTRY_VERIFY2_WITH_TIMEOUT(w.ready(), qPrintable(w.windowTitle() + " " + options.configDir), waitMs);
+    const auto saved = readSettings(options.executableDir, options.configDir);
+    QCOMPARE(saved.data.sensitive_tags, expected);
+    QVERIFY(!saved.data.blur_sensitive);
+  }
+
   void viewMenu() {
     QTemporaryDir dir(root + "/view-XXXXXX");
     for (bool extend : {false, true}) {
@@ -1853,7 +1926,7 @@ private slots:
           }
       QVERIFY(!action(window, "file.import")->isEnabled());
       QCOMPARE(entries(view), QStringList({"Cards", "Table", "---", "Card Fields", "Columns…", "Thumbnail Size",
-                                           "Sort By", "---", "Panels", "Toolbar", "Theme"}));
+                                           "Sort By", "Blur Sensitive Assets", "---", "Panels", "Toolbar", "Theme"}));
       auto* panels = submenu(view, "Panels");
       auto* theme = submenu(view, "Theme");
       QVERIFY(panels && theme);
@@ -6984,7 +7057,7 @@ private slots:
         c->setTable(rows);
         QCOMPARE(visible(w.menus.value("View")), QStringList({"Cards", "Table", "|",
                  rows ? "Columns…" : "Card Fields", rows ? "Row Height" : "Thumbnail Size",
-                 "Sort By", "|", "Panels", "Toolbar", "Theme"}));
+                 "Sort By", "Blur Sensitive Assets", "|", "Panels", "Toolbar", "Theme"}));
         for (auto* menu : w.menus) checkKeys(menu);
       }
       c->searchBar->query["trash"] = "include";
@@ -7475,7 +7548,11 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(list->currentIndex().data().toString(), "Seats", waitMs);
     QCOMPARE(list->currentIndex().siblingAtColumn(2).data().toString(), "4");
     QCOMPARE(model->index(0, 3).data().toString(), "4");
-    auto click = [&](const char* id) { m->findChild<QPushButton*>(id)->click(); };
+    // A late index change reloads the manager: the rows stay, the buttons are
+    // unavailable for a moment, and a click would be lost.
+    auto available = [&](const char* id) { return m->findChild<QPushButton*>(id)->isEnabled(); };
+    auto click = [&](const char* id) { QVERIFY(available(id)); m->findChild<QPushButton*>(id)->click(); };
+    QTRY_VERIFY_WITH_TIMEOUT(available("categoryAdd"), waitMs);
     QTimer::singleShot(0, m, [] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       dialog->findChild<QLineEdit*>("categoryName")->setText("Other");
@@ -7491,6 +7568,7 @@ private slots:
     QCOMPARE(list->currentIndex().data().toString(), "Furniture");
     QVERIFY(m->grab().save(shots + "/categories.png"));
     auto move = [&](QString parent) {
+      QTRY_VERIFY_WITH_TIMEOUT(available("categoryMove"), waitMs);
       QTimer::singleShot(0, m, [parent] {
         auto* input = QApplication::activeModalWidget();
         auto* name = input->findChild<QLineEdit*>("categoryName");
@@ -7517,6 +7595,7 @@ private slots:
     };
     move("Furniture");
     QVERIFY(!bulk->busy());
+    QTRY_VERIFY_WITH_TIMEOUT(available("categoryMove"), waitMs);
     bool warned = false;
     QTimer::singleShot(0, m, [&] {
       QTimer::singleShot(0, m, [&] {
@@ -7535,10 +7614,11 @@ private slots:
                              model->index(0, 3).data().toString() == "4", waitMs);
     QCOMPARE(model->index(0, 1).data().toString(), "shown as “Destination”");
     QCOMPARE(model->index(0, 0, model->index(0, 0)).data().toString(), "Seats");
+    QTRY_VERIFY_WITH_TIMEOUT(available("categoryRemove"), waitMs);
     click("categoryRemove");
     QTRY_COMPARE_WITH_TIMEOUT(model->index(0, 1).data().toString(), "", waitMs);
     // Losing the library closes the manager even while its own dialog is open.
-    QTRY_VERIFY_WITH_TIMEOUT(m->findChild<QPushButton*>("categoryEdit")->isEnabled(), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(available("categoryEdit"), waitMs);
     QPointer<TagManager> alive = m;
     QTimer::singleShot(0, m, [m] {
       QVERIFY(QApplication::activeModalWidget());
@@ -10264,6 +10344,276 @@ private slots:
   }
 
 #ifdef AM_WITH_RENDER3D
+  void sensitiveSafe() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT")+"/sensitive-safe-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    options.safe = true;
+    QVERIFY(dir.isValid() && previewShapesFixture(options.initialLibrary,qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    auto profile = readSettings(dir.path(),options.configDir);
+    profile.data.blur_sensitive = true;
+    profile.data.sensitive_tags = {"Wood"};
+    QVERIFY(writeSettings(profile, File::ui).isEmpty());
+    const auto before = read(options.configDir+"/ui.toml");
+    MainWindow w(options);
+    auto* c = w.findChild<Catalog*>();
+    auto* m = c->model;
+    w.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount()==4,qPrintable(w.windowTitle()),waitMs);
+    auto* toggle = action(w,"view.blur_sensitive");
+    QVERIFY(toggle->isChecked() && !toggle->isEnabled());
+    auto* show = c->inspector->preview->findChild<QWidget*>("imageCanvas")->findChild<QPushButton*>("showSensitive");
+    c->setSort(AssetListModel::Title,Qt::AscendingOrder);
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount()==4 && m->row(0).title=="Chair 0",qPrintable(w.windowTitle()),waitMs);
+    chooseRow(c,0);
+    QTRY_VERIFY2_WITH_TIMEOUT(show->isVisible(),qPrintable(m->row(0).title),waitMs);
+    QTest::keyClick(show,Qt::Key_Space);
+    QVERIFY(!show->isVisible() && toggle->isChecked());
+    m->configurePictures({});
+    QCOMPARE(m->pictureState(0), PictureState::clear);
+    m->configurePictures({"Wood"});
+    QTRY_VERIFY2_WITH_TIMEOUT(show->isVisible(),qPrintable(m->row(0).title),waitMs);
+    m->extra[0] = AssetDetails{};
+    emit m->picturesChanged();
+    QCOMPARE(m->pictureState(0), PictureState::unavailable);
+    QVERIFY(show->isVisible());
+    chooseRow(c,3);
+    QTRY_VERIFY2_WITH_TIMEOUT(c->inspector->files->topLevelItemCount()==1,qPrintable(m->row(3).title),waitMs);
+    QVERIFY(!show->isVisible());
+    auto* jobs = w.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+    QVERIFY(w.close());
+    QCOMPARE(read(options.configDir+"/ui.toml"),before);
+  }
+
+  void sensitiveLibraries() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT")+"/sensitive-libs-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("one");
+    const auto other = dir.filePath("two");
+    auto profile = readSettings(dir.path(), options.configDir);
+    profile.data.blur_sensitive = true;
+    profile.data.sensitive_tags = {"Wood"};
+    for (const auto& lib : {options.initialLibrary,other}) {
+      QVERIFY(viewerFixture(lib,qEnvironmentVariable("AM_VIEWER_IMAGES"),false,false,false,true,lib == other));
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto handle = am::library::Library::open(lib.toStdU16String(),flags);
+      QVERIFY(handle && profile.libraries.connect(*handle));
+    }
+    QVERIFY(writeSettings(profile,File::libraries).isEmpty());
+    QVERIFY(writeSettings(profile,File::ui).isEmpty());
+    MainWindow w(options);
+    auto* c = w.findChild<Catalog*>();
+    auto* m = c->model;
+    auto* pool = w.findChild<Connections*>();
+    w.resize(1300,900);
+    w.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(pool->available().refs.size()==2 && m->rowCount()==4,qPrintable(w.windowTitle()),waitMs);
+    c->searchBar->scope->setCurrentIndex(1);
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount()==8,qPrintable(QString::number(m->rowCount())),waitMs);
+    QSet<QString> ids;
+    int checked = 0;
+    for (int n=0; n<8; ++n) {
+      if (m->row(n).title != "Chair 1") continue;
+      ids.insert(m->row(n).id);
+      chooseRow(c,n);
+      const auto expected = c->foreignSelection() ? PictureState::clear : PictureState::hidden;
+      QTRY_VERIFY2_WITH_TIMEOUT(m->pictureState(n)==expected, qPrintable(m->row(n).identity()),waitMs);
+      ++checked;
+    }
+    QCOMPARE(checked,2);
+    QCOMPARE(ids.size(),1);
+    auto* jobs = w.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+  }
+
+  void sensitiveDraft() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT")+"/sensitive-draft-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(viewerFixture(options.initialLibrary,qEnvironmentVariable("AM_VIEWER_IMAGES"),false,true));
+    if (!storageWritable(options.initialLibrary)) return;
+    auto profile = readSettings(dir.path(),options.configDir);
+    profile.data.write_changes = "manual";
+    profile.data.blur_sensitive = true;
+    profile.data.sensitive_tags = {"Handmade","NSFW"};
+    QVERIFY(writeSettings(profile,File::ui).isEmpty());
+    MainWindow w(options);
+    auto* c = w.findChild<Catalog*>();
+    auto* m = c->model;
+    auto* drafts = w.findChild<DraftQueue*>();
+    auto* jobs = w.findChild<JobCenter*>();
+    w.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount()==4 && drafts->editable(), qPrintable(w.windowTitle()), waitMs);
+    c->setSort(AssetListModel::Title,Qt::AscendingOrder);
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount()==4 && m->row(0).title=="Chair 0",qPrintable(w.windowTitle()),waitMs);
+    chooseRow(c,0);
+    const auto id = m->row(0).id;
+    auto state = [&] { return QString("rows=%1 state=%2 busy=%3").arg(m->rowCount())
+        .arg(int(m->pictureState(0))).arg(jobs->hasWork()); };
+    QTRY_VERIFY2_WITH_TIMEOUT(m->pictureState(0)==PictureState::clear && m->details(0) &&
+        m->details(0)->tags.contains("? Handmade"),qPrintable(state()),waitMs);
+    for (const auto* op : {"add","remove"}) {
+      auto session = app::CatalogSession::open(options.initialLibrary.toStdU16String());
+      QVERIFY(session);
+      auto entry = session->details(id.toStdString());
+      QVERIFY(entry);
+      QVERIFY(drafts->add(*entry,{"tag",op,{},{{"value","nSfW"}},{},{}}).isEmpty());
+      QVERIFY(m->pictureState(0)==PictureState::hidden);
+      QTRY_VERIFY2_WITH_TIMEOUT(drafts->canWrite(),qPrintable(state()),waitMs);
+      drafts->writeAll();
+      const auto expected = QString(op)=="add" ? PictureState::hidden : PictureState::clear;
+      QTRY_VERIFY2_WITH_TIMEOUT(!drafts->hasChanges() && !jobs->hasWork() && m->rowCount()==4 &&
+          m->pictureState(0)==expected,qPrintable(state()),waitMs);
+    }
+  }
+
+  void sensitiveFrames() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT") + "/sensitive-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(dir.isValid() && viewerFixture(options.initialLibrary, qEnvironmentVariable("AM_VIEWER_IMAGES")));
+    auto profile = readSettings(dir.path(), options.configDir);
+    profile.data.blur_sensitive = true;
+    profile.data.sensitive_tags = {" wOOD "};
+    QVERIFY(writeSettings(profile, File::ui).isEmpty());
+    std::set<PicturePlace> painted;
+    bool leaked = false;
+    observePicture = [&](PicturePlace place, const QImage& source, const QImage& displayed) {
+      painted.insert(place);
+      leaked |= source.cacheKey() == displayed.cacheKey() || displayed.width() > 8 || displayed.height() > 8;
+    };
+    auto reset = qScopeGuard([] { observePicture = {}; });
+    MainWindow w(options);
+    auto* c = w.findChild<Catalog*>();
+    auto* m = c->model;
+    auto* pane = c->inspector;
+    auto gate = std::make_shared<std::atomic_bool>(true);
+    m->beforeRead = [gate](QString kind, std::stop_token stop) {
+      while (kind == "view" && *gate && !stop.stop_requested()) QThread::msleep(5);
+    };
+    auto unlock = qScopeGuard([gate] { *gate = false; });
+    auto state = [&] { return QString("rows=%1 painted=%2 leaked=%3 current=%4")
+        .arg(m->rowCount()).arg(painted.size()).arg(leaked).arg(c->selection->currentIndex().row()); };
+    w.resize(980,680);
+    w.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(m->rowCount() == 4 && painted.contains(PicturePlace::card), qPrintable(state()), waitMs);
+    chooseRow(c,0);
+    auto show = [](QWidget* area) {
+      return area->findChild<QWidget*>("imageCanvas")->findChild<QPushButton*>("showSensitive");
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(painted.contains(PicturePlace::preview), qPrintable(state()), waitMs);
+    QVERIFY(!leaked && !show(pane->preview)->isVisible());
+    *gate = false;
+    QTRY_VERIFY2_WITH_TIMEOUT(show(pane->preview)->isVisible(), qPrintable(state()), waitMs);
+    for (auto theme : {"theme.dark","theme.light"}) {
+      action(w,theme)->trigger();
+      for (int edge : app::default_thumbnail_sizes) {
+        c->setSize(edge);
+        c->cards->scrollToBottom();
+        c->cards->viewport()->repaint();
+        c->cards->scrollToTop();
+        w.resize(920 + edge,650 + edge);
+        QApplication::processEvents();
+      }
+    }
+    c->setTable(true);
+    c->showThumbnails(true);
+    QTRY_VERIFY2_WITH_TIMEOUT(painted.contains(PicturePlace::table), qPrintable(state()), waitMs);
+    c->setTable(false);
+    chooseRow(c,0);
+    QTRY_VERIFY2_WITH_TIMEOUT(action(w,"asset.edit_details")->isEnabled() && m->cover(0), qPrintable(state()), waitMs);
+    action(w,"asset.edit_details")->trigger();
+    QTRY_VERIFY2_WITH_TIMEOUT(painted.contains(PicturePlace::editor), qPrintable(state()), waitMs);
+    auto* editor = w.findChild<QWidget*>("detailsWindow");
+    QVERIFY(editor);
+    editor->close();
+    for (bool external : {false,true}) {
+      pane->open(external);
+      auto* host = external ? pane->separate.data() : pane->viewer.data();
+      QVERIFY(host);
+      const auto place = external ? PicturePlace::separate : PicturePlace::viewer;
+      QTRY_VERIFY2_WITH_TIMEOUT(painted.contains(place) && show(host)->isVisible(),qPrintable(state()),waitMs);
+      QTest::keyClick(host,Qt::Key_Right);
+      QTRY_VERIFY2_WITH_TIMEOUT(show(host)->isVisible(),qPrintable(state()),waitMs);
+      QTest::keyClick(host,Qt::Key_Escape);
+      QTRY_VERIFY2_WITH_TIMEOUT(!(external ? pane->separate : pane->viewer),qPrintable(state()),waitMs);
+    }
+    QVERIFY2(!leaked,qPrintable(state()));
+    observePicture = {};
+    w.activateWindow();
+    auto* button = show(pane->preview);
+    button->setFocus();
+    QTRY_VERIFY2_WITH_TIMEOUT(button->hasFocus(),qPrintable(state()),waitMs);
+    QTest::keyClick(button,Qt::Key_Space);
+    QVERIFY(!button->isVisible() && action(w,"view.blur_sensitive")->isChecked());
+    QVERIFY(m->pictureState(0) == PictureState::hidden);
+    pane->open(false);
+    QTRY_VERIFY2_WITH_TIMEOUT(pane->viewer && pane->viewer->isVisible(), qPrintable(state()),waitMs);
+    QVERIFY(!show(pane->viewer)->isVisible());
+    QTest::keyClick(pane->viewer, Qt::Key_Right);
+    QTRY_VERIFY2_WITH_TIMEOUT(show(pane->viewer)->isVisible(),qPrintable(state()),waitMs);
+    QTest::keyClick(pane->viewer, Qt::Key_Left);
+    QTRY_VERIFY2_WITH_TIMEOUT(show(pane->viewer)->isVisible(),qPrintable(state()),waitMs);
+    QTest::keyClick(pane->viewer, Qt::Key_Escape);
+    chooseRow(c,1);
+    chooseRow(c,0);
+    QTRY_VERIFY2_WITH_TIMEOUT(button->isVisible(),qPrintable(state()),waitMs);
+    auto* jobs = w.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+  }
+
+  void sensitiveModel() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT")+"/sensitive-model-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(dir.isValid() && projectFixture(options.initialLibrary, true));
+    Frames frames;
+    MainWindow w(options);
+    auto* c = w.findChild<Catalog*>();
+    auto* pane = c->inspector;
+    auto* panel = pane->preview->findChild<ModelPanel*>();
+    panel->view->useRenderer(&frames);
+    c->model->thumbnailRenderer = &frames;
+    w.resize(1300,900);
+    w.show();
+    auto state = [&] { return QString("rows=%1 renders=%2 model=%3").arg(c->model->rowCount())
+        .arg(frames.thumbnails).arg(panel->models->currentText()); };
+    QTRY_VERIFY2_WITH_TIMEOUT(c->model->rowCount() == 5,qPrintable(state()),waitMs);
+    action(w,"view.blur_sensitive")->trigger();
+    c->setSort(AssetListModel::Title,Qt::AscendingOrder);
+    QTRY_VERIFY2_WITH_TIMEOUT(c->model->rowCount()==5 && c->model->row(0).title=="A Mixed",qPrintable(state()),waitMs);
+    chooseRow(c,0);
+    auto* caption = pane->preview->findChild<QLabel*>("projectCaption");
+    auto* canvas = pane->preview->findChild<QWidget*>("imageCanvas");
+    QTRY_VERIFY2_WITH_TIMEOUT(!pane->files->findItems("stand.lys", Qt::MatchExactly).empty(),qPrintable(state()),waitMs);
+    pane->files->setCurrentItem(pane->files->findItems("stand.lys", Qt::MatchExactly).front());
+    QTRY_VERIFY2_WITH_TIMEOUT(caption->isVisible() && canvas->findChild<QPushButton*>("showSensitive")->isVisible(),
+                              qPrintable(state()),waitMs);
+    chooseRow(c,2);
+    QTRY_VERIFY2_WITH_TIMEOUT(panel->showModel->isVisible(),qPrintable(state()),waitMs);
+    QVERIFY(!canvas->findChild<QPushButton*>("showSensitive")->isVisible());
+    auto* reveal = panel->view->findChild<QPushButton*>("showSensitive");
+    QVERIFY(!reveal->isVisible());
+    bool painted = false, leaked = false;
+    observePicture = [&](PicturePlace place, const QImage& source, const QImage& image) {
+      if (place == PicturePlace::model) {
+        painted = true;
+        leaked |= source.cacheKey() == image.cacheKey();
+      }
+    };
+    auto reset = qScopeGuard([] { observePicture = {}; });
+    QTest::keyClick(panel->showModel, Qt::Key_Space);
+    QTRY_VERIFY2_WITH_TIMEOUT(painted && reveal->isVisible(),qPrintable(state()),waitMs);
+    QVERIFY(!leaked && !panel->showModel->isVisible());
+    observePicture = {};
+    QTest::keyClick(reveal,Qt::Key_Space);
+    QVERIFY(!panel->view->obscured && !reveal->isVisible());
+    auto* jobs = w.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+  }
+
   void projectViews() {
     QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT")+"/project-XXXXXX");
     QVERIFY(dir.isValid());

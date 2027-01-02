@@ -67,3 +67,7 @@ By default, Title fills the space left by the other columns, which fit their hea
 In Cards, use **View → Card Fields** to choose what appears below each image, including **Tags**. Use **View → Thumbnail Size** to resize the images. In Table, use **View → Row Height** to adjust the rows. Select an Asset and choose **View → Columns…** to change the visible columns. Use **Workspace → Save Workspace As…** to keep a layout under a new name.
 
 Cards mark [drafts](details.md#write-or-discard) in the top left. An asterisk means unsaved changes, an ellipsis means writing or waiting, and a cross means the write failed. Hover over a mark for its meaning. In Table, enable the **Changes** column for the same status.
+
+## Sensitive assets
+
+[Blur sensitive assets](catalog-settings.md#sensitive-assets) applies to cards and the Thumbnail column, including pictures saved in projects and rendered models. A picture may appear blurred while the tags load. Titles and tags remain visible. To exclude matching assets from the results, use a [filter](filters.md) such as -tag:nsfw.

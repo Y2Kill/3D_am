@@ -1209,6 +1209,10 @@ Status: %6</translation>
         <source>Restore the default card sizes and table row heights.</source>
         <translation>Restore the default card sizes and table row heights.</translation>
     </message>
+    <message>
+        <source>Sensitive assets</source>
+        <translation>Sensitive assets</translation>
+    </message>
 </context>
 <context>
     <name>DraftQueue</name>
@@ -1470,6 +1474,10 @@ Status: %6</translation>
 </context>
 <context>
     <name>Inspector</name>
+    <message>
+        <source>Add tag</source>
+        <translation>Add tag</translation>
+    </message>
     <message>
         <source>Image exceeds the decoding limits</source>
         <translation>Image exceeds the decoding limits</translation>
@@ -2697,6 +2705,14 @@ Status: %6</translation>
     <message>
         <source>2D</source>
         <translation>2D</translation>
+    </message>
+    <message>
+        <source>Show pictures of this asset</source>
+        <translation>Show pictures of this asset</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Show</translation>
     </message>
 </context>
 <context>
@@ -4607,6 +4623,14 @@ OS: %3</translation>
     <message>
         <source>Error Details</source>
         <translation>Error Details</translation>
+    </message>
+    <message>
+        <source>Blur pictures of assets with these tags</source>
+        <translation>Blur pictures of assets with these tags</translation>
+    </message>
+    <message>
+        <source>No tags selected. No pictures will be blurred.</source>
+        <translation>No tags selected. No pictures will be blurred.</translation>
     </message>
 </context>
 <context>
@@ -10581,6 +10605,10 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Remove from History…</source>
         <translation>Remove from History…</translation>
+    </message>
+    <message>
+        <source>Bl&amp;ur Sensitive Assets</source>
+        <translation>Bl&amp;ur Sensitive Assets</translation>
     </message>
 </context>
 <context>

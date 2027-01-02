@@ -123,6 +123,16 @@ bool has_marks(db::Connection& db) {
   return version.integer(0) == 2;
 }
 
+// Old read-only dictionaries can contain literal spellings. UNION closes cycles.
+std::string tag_closure(const std::string& seeds) {
+  return "WITH RECURSIVE edges(x,y) AS MATERIALIZED ("
+         "SELECT am_tag_key(alias),am_tag_key(tag) FROM userdata.tag_aliases UNION ALL "
+         "SELECT am_tag_key(tag_a),am_tag_key(tag_b) FROM userdata.tag_relations "
+         "WHERE status='accepted' AND kind='synonym'), spellings(tag) AS (" + seeds +
+         " UNION SELECT y FROM edges JOIN spellings ON x=tag"
+         " UNION SELECT x FROM edges JOIN spellings ON y=tag) ";
+}
+
 struct Sql {
   bool marks = false;
   std::string marked() const {
@@ -204,16 +214,9 @@ struct Sql {
     if (field == "attention") return marked();
     if (field == "health") return "a.health=" + param(v);
     if (field == "tag") {
-      // An older read-only dictionary may still contain literal spellings.
-      // Materialize the normalized edges once. UNION terminates synonym cycles.
       const auto tag = param(take(tag_search_key(v.get_ref<const std::string&>())));
-      return "a.asset_id IN (WITH RECURSIVE edges(x,y) AS MATERIALIZED ("
-             "SELECT am_tag_key(alias),am_tag_key(tag) FROM userdata.tag_aliases UNION ALL "
-             "SELECT am_tag_key(tag_a),am_tag_key(tag_b) FROM userdata.tag_relations "
-             "WHERE status='accepted' AND kind='synonym'), spellings(tag) AS (VALUES(" + tag +
-             ") UNION SELECT y FROM edges JOIN spellings ON x=tag"
-             " UNION SELECT x FROM edges JOIN spellings ON y=tag)"
-             " SELECT asset_id FROM asset_tags WHERE tag_key IN (SELECT tag FROM spellings))";
+      return "a.asset_id IN (" + tag_closure("VALUES(" + tag + ")") +
+             "SELECT asset_id FROM asset_tags WHERE tag_key IN (SELECT tag FROM spellings))";
     }
     if (field == "source")
       return "a.asset_id IN (SELECT asset_id FROM sources WHERE am_fold(name)=am_fold(" + param(v) + "))";
@@ -778,6 +781,20 @@ Result<SourceHints> Service::all_source_hints(const Execution& exec) {
                                node.mapped().total.owners});
       }
       return result;
+    });
+  });
+}
+
+Result<std::set<std::string>> Service::tag_keys(const std::vector<std::string>& tags, const Execution& exec) {
+  return guarded<std::set<std::string>>([&] {
+    return read_index(db_, exec, [&](auto, const auto&) {
+      Json seeds = Json::array();
+      for (const auto& name : tags) seeds.push_back(take(tag_search_key(name)));
+      auto query = take(db_.prepare(tag_closure("SELECT value FROM json_each(?1)") + "SELECT tag FROM spellings"));
+      take(query.bind(1, seeds.dump()));
+      std::set<std::string> keys;
+      while (take(query.step()) == db::Step::row) keys.insert(take(query.text(0)));
+      return keys;
     });
   });
 }

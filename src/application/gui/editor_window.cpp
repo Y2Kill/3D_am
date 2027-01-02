@@ -181,6 +181,7 @@ struct Inspector::EditorWindow final : QWidget {
       if (waiting) moveAsset(1);
       updatePosition();
     });
+    connect(source->catalog->model, &AssetListModel::picturesChanged, this, [this] { showCover(); });
     connect(source->catalog->model, &AssetListModel::coverReady, this, [this](int index) {
       if (index == source->row) showCover();
     });
@@ -307,11 +308,14 @@ struct Inspector::EditorWindow final : QWidget {
     }
   }
   void showCover() {
-    if (source->row < 0 || source->row >= source->catalog->model->rowCount()) return;
+    if (source->row < 0 || source->row >= source->catalog->model->rowCount()) { cover->clear(); return; }
     const auto* image = source->catalog->model->cover(source->row);
-    if (image && !image->isModel() && !image->image.isNull())
-      cover->setPixmap(QPixmap::fromImage(image->image.scaled(cover->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation)));
-    else cover->setText(QStringLiteral("◇"));
+    if (image && !image->isModel() && !image->image.isNull()) {
+      const bool hidden = source->catalog->model->pictureState(source->row) != PictureState::clear;
+      const auto size = image->image.size().scaled(cover->size(), Qt::KeepAspectRatio);
+      const auto raster = pictureForPaint(image->image, hidden, PicturePlace::editor);
+      cover->setPixmap(QPixmap::fromImage(raster.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
+    } else cover->setText(QStringLiteral("◇"));
   }
   void clear() {
     waiting = false;

@@ -126,7 +126,7 @@ auto mainRank(const Command* command) {
     "view.cards", "view.table", "card.title", "card.formats", "card.files", "card.size",
     "view.tags", "card.tooltips", "view.columns", "size.small", "size.medium", "size.large",
     "sort.title", "sort.size", "sort.files", "sort.added", "sort.modified", "sort.asc", "sort.desc",
-    "view.navigation", "view.preview", "view.files", "view.details", "view.jobs", "view.toolbar",
+    "view.blur_sensitive", "view.navigation", "view.preview", "view.files", "view.details", "view.jobs", "view.toolbar",
     "theme.system", "theme.light", "theme.dark",
     "library.connect", "library.rename", "library.properties", "library.manage", "library.verify",
     "search.formats", "library.backup", "library.restore", "library.show_trash", "library.empty_trash",
@@ -349,6 +349,13 @@ void MainWindow::registerCommands() {
       [this] { catalog->setTable(false); }, Context::library | Context::asset);
   add("view.table", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "&Table"), "",
       [this] { catalog->setTable(true); }, Context::library | Context::asset);
+  add("view.blur_sensitive", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Bl&ur Sensitive Assets"), "", [this] {
+    config.data.blur_sensitive = actions.at("view.blur_sensitive")->isChecked();
+    catalog->applySensitive();
+    save(File::ui);
+    if (config.data.blur_sensitive && config.data.sensitive_tags.empty())
+      statusBar()->showMessage(tr("No tags selected. No pictures will be blurred."), rules::instructionMs);
+  });
   add("view.tags", viewMenu, QT_TRANSLATE_NOOP("WindowCommands", "Ta&gs"), "",
       [this] { catalog->showTags(actions.at("view.tags")->isChecked()); }, Context::library | Context::asset);
   const auto field = [this, &add](const char* id, const char* title, bool app::CardFields::*member) {
@@ -541,7 +548,7 @@ bool MainWindow::available(std::string_view id) const {
   if (id == "view.columns") return catalog->isTable();
   if (id == "file.remember") return !options.safe && config.canSave(File::ui) && config.canSave(File::libraries);
   if (id == "file.error") return !errorText.isEmpty();
-  if (id.starts_with("theme.")) return !options.safe && config.canSave(File::ui);
+  if (id == "view.blur_sensitive" || id.starts_with("theme.")) return !options.safe && config.canSave(File::ui);
   if (id.starts_with("workspace.")) {
     if (options.safe) return false;
     if (id == "workspace.reset") return true;
@@ -653,6 +660,7 @@ void MainWindow::buildActions() {
   radio({"sort.title", "sort.size", "sort.files", "sort.added", "sort.modified"});
   radio({"sort.asc", "sort.desc"});
   actions.at("view.tags")->setCheckable(true);
+  actions.at("view.blur_sensitive")->setCheckable(true);
   toolbar->setIconSize(QSize(icons::side, icons::side));
   toolbar->addAction(actions.at("file.import"));
   toolbar->addAction(actions.at("asset.new"));
@@ -771,6 +779,12 @@ void MainWindow::refresh() {
     if (options.safe && command->id.starts_with("search.") && command->id != "search.copy" &&
         command->id != "search.focus" && command->id != "search.build")
       action->setToolTip(tr("Safe mode: library changes are disabled."));
+    if (command->id == "view.blur_sensitive") {
+      action->setChecked(config.data.blur_sensitive);
+      action->setToolTip(options.safe ? tr("Safe mode: settings are read-only") :
+          !config.canSave(File::ui) ? tr("Settings are read-only.") :
+          config.data.sensitive_tags.empty() ? tr("No tags selected. No pictures will be blurred.") : QString());
+    }
     if (command->id == "view.tags") action->setChecked(catalog->tagsVisible());
     if (command->id == "workspace.save_current")
       action->setToolTip(options.safe ? tr("Safe mode: settings are read-only") :

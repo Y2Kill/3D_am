@@ -30,6 +30,8 @@ For compatibility with an early v1 draft, `window_geometry` is optional. It cont
 
 The optional top-level boolean `ask_before_trash` controls the question shown before assets move to Trash. A missing or mistyped value defaults to `true`. Permanent deletion, emptying Trash and writing pending changes always ask, whatever its value.
 
+The optional `[sensitive_assets]` table applies to all workspaces and libraries. Its boolean `blur` defaults to `false` and its array of strings `tags` defaults to `["nsfw"]`. Missing or mistyped fields use their respective defaults. Empty tag keys and duplicate search keys are ignored, keeping the first spelling. An explicit empty array matches nothing. Safe mode honors these settings without writing them. Older version 1 programs ignore this table and preserve it when rewriting the file. A temporary reveal is never saved.
+
 The optional top-level boolean `show_tooltips` controls application-wide tooltips. A missing or mistyped value defaults to `true`. Setting it to `false` preserves accessibility names and descriptions and each workspace's card tooltip preference.
 
 The optional top-level key `thumbnail_sizes = [128, 192, 288]` defines shared Small, Medium and Large sizes in logical pixels. Supply three integers with 96 ≤ Small < Medium < Large ≤ 384. An invalid value triggers a warning and restores all three defaults without resetting other settings. Changing the presets keeps the current layout's selected pixel count. Resetting to Default uses the configured Medium size.

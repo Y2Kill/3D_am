@@ -249,6 +249,8 @@ class DockTitle final : public QWidget {
 class Canvas final : public QWidget {
  public:
   QImage image;
+  bool obscured = false;
+  PicturePlace place = PicturePlace::preview;
   QString background = "theme";
   bool fit = true;
   std::function<void()> painted, opened;
@@ -277,8 +279,8 @@ class Canvas final : public QWidget {
       const auto scaled = fit ? image.size().scaled(size(), Qt::KeepAspectRatio) : image.size() / devicePixelRatioF();
       QRect to(QPoint(), scaled);
       to.moveCenter(rect().center());
-      painter.setRenderHint(QPainter::SmoothPixmapTransform, fit);
-      painter.drawImage(to, image);
+      painter.setRenderHint(QPainter::SmoothPixmapTransform, fit || obscured);
+      painter.drawImage(to, pictureForPaint(image, obscured, place));
     }
     if (painted) {
       auto f = std::move(painted);
@@ -642,12 +644,33 @@ QComboBox* previewSelector(QWidget* parent, QToolButton* previous, QToolButton* 
   return list;
 }
 
+void Inspector::syncSensitive() {
+  const auto state = catalog->model->pictureState(row);
+  if (state == PictureState::clear) revealed = false;
+  const bool obscure = state != PictureState::clear && !revealed;
+  const bool offer = obscure && state != PictureState::pending;
+  if (canvas->obscured != obscure) {
+    canvas->obscured = obscure;
+    canvas->update();
+  }
+  pictureShow->setVisible(offer && !canvas->image.isNull());
+#ifdef AM_WITH_RENDER3D
+  auto* view = modelPanel->view;
+  if (view->obscured != obscure) {
+    view->obscured = obscure;
+    view->update();
+  }
+  modelShow->setVisible(offer && view->hasFrame());
+#endif
+}
+
 void Inspector::setup(QWidget* parent) {
   preview = new QWidget(parent);
   auto* layout = new QVBoxLayout(preview);
   layout->setContentsMargins(3, 2, 3, 2);
   canvas = new Canvas(preview);
   canvas->setObjectName("imageCanvas");
+  if (owner) canvas->place = parent->isWindow() ? PicturePlace::separate : PicturePlace::viewer;
   if (!owner) canvas->opened = [this] { open(false); };
   canvas->setProperty("empty", true);
   layout->addWidget(canvas, 1);
@@ -914,6 +937,36 @@ void Inspector::setup(QWidget* parent) {
     return body;
   };
   emptyFiles = empty(box);
+  auto revealButton = [this](QWidget* surface) {
+    auto* overlay = new QGridLayout(surface);
+    overlay->setSizeConstraint(QLayout::SetNoConstraint);
+    overlay->setContentsMargins(0, 0, 0, 0);
+    auto* button = new QPushButton(tr("Show"));
+    overlay->addWidget(button, 0, 0, Qt::AlignCenter);
+    button->setObjectName("showSensitive");
+    button->setAccessibleName(tr("Show pictures of this asset"));
+    button->setAutoDefault(false);
+    button->hide();
+    connect(button, &QPushButton::clicked, this, [this, surface] {
+      revealed = true;
+      syncSensitive();
+      (surface == canvas ? preview : surface)->setFocus();
+    });
+    return button;
+  };
+  pictureShow = revealButton(canvas);
+#ifdef AM_WITH_RENDER3D
+  modelShow = revealButton(modelPanel->view);
+  connect(modelPanel->view, &ModelView::rendered, this, &Inspector::syncSensitive);
+  connect(modelPanel->view, &ModelView::frameCleared, modelShow, &QWidget::hide);
+#endif
+  connect(catalog->model, &AssetListModel::picturesReset, this, [this] {
+    revealed = false;
+    neighbors.request_stop();
+    nearby.clear();
+    thumbs.clear();
+  });
+  connect(catalog->model, &AssetListModel::picturesChanged, this, &Inspector::syncSensitive);
   emptyPreview = empty(layout);
   if (owner) window->fileActions->watch(panel, this, {});
   preview->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1680,6 +1733,7 @@ void Inspector::showPanels(bool selected) {
   for (auto* pages : panels) pages->setCurrentIndex(selected ? 1 : 0);
 }
 void Inspector::reset() {
+  revealed = false;
 #ifdef AM_WITH_RENDER3D
   if (catalog->job == Catalog::Restore && modelPanel->view->scene() && !modelPanel->isHidden())
     modelPanel->remember();
@@ -1700,6 +1754,10 @@ void Inspector::reset() {
       clearFields();
     }
     row = -1;
+    if (catalog->model->filteringPictures()) {
+      syncSensitive();
+      syncEditor({});
+    }
     nearby.clear();
     thumbs.clear();
     return;
@@ -1708,6 +1766,7 @@ void Inspector::reset() {
   showPanels(false);
 }
 void Inspector::clearSelection() {
+  revealed = false;
   cancel();
   mixedIds.clear();
   mixed.reset();
@@ -1739,6 +1798,7 @@ void Inspector::clearSelection() {
   note->clear();
   reasonPanel->hide();
   canvas->image = {};
+  syncSensitive();
   canvas->painted = {};
   canvas->update();
 }
@@ -1792,7 +1852,9 @@ void Inspector::load(int i, QString selected, Inspector* source) {
 #endif
   reads = std::stop_source{};
   neighbors = std::stop_source{};
+  if (row != i) revealed = source && source->row == i && source->revealed;
   row = i;
+  if (catalog->model->filteringPictures()) catalog->viewportTimer.start();
   canvas->setProperty("empty", false);
   automaticCover = source ? source->automaticCover : QString();
   resolvingCover = false;
@@ -1803,6 +1865,7 @@ void Inspector::load(int i, QString selected, Inspector* source) {
   files->show();
   waiting = false;
   canvas->image = thumbs.value(i);
+  syncSensitive();
   canvas->painted = {};
   if (!canvas->image.isNull()) canvas->painted = [this] { emit frameReady(); };
   canvas->update();
@@ -2256,6 +2319,7 @@ void Inspector::showFile(int i, bool picture) {
   const auto& f = data.at("files")[i];
   if (file != get(f, "id")) {
     canvas->image = {};
+    syncSensitive();
     canvas->painted = {};
     canvas->update();
   }
@@ -2301,6 +2365,7 @@ void Inspector::showProject(int index) {
   const bool model = viewers[index].primary == Mode::model;
   canvas->hide();
   canvas->image = {};
+  syncSensitive();
   canvas->painted = {};
   foregroundPicture = catalog->model;
   foregroundPicture->prioritizeView(this,true);
@@ -2347,6 +2412,7 @@ void Inspector::showProject(int index) {
       projectCaption->setText(projectCaption->fontMetrics().elidedText(label,Qt::ElideMiddle,preview->contentsRect().width()-8));
       projectCaption->show();
       canvas->image = pixels(result);
+      syncSensitive();
       canvas->painted = [this] { emit frameReady(); };
       canvas->show();
       canvas->update();
@@ -2404,6 +2470,7 @@ void Inspector::showImage(QString chosen) {
   if (!chosen.isEmpty()) resolveCover();
   if (!chosen.isEmpty() && !owner) {
     canvas->image = {};
+    syncSensitive();
     canvas->update();
   }
   note->clear();
@@ -2452,6 +2519,7 @@ void Inspector::showImage(QString chosen) {
         // A prefetched frame or the current full image can already be visible.
         if (canvas->image.isNull()) {
           canvas->image = pixels(result);
+          syncSensitive();
           canvas->painted = [this] { emit frameReady(); };
         }
         canvas->update();
@@ -2478,6 +2546,7 @@ void Inspector::showImage(QString chosen) {
                 return;
               }
               canvas->image = std::move(full.first);
+              syncSensitive();
               canvas->update();
               emit imageReady(true);
             });

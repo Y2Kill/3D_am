@@ -163,6 +163,8 @@ inline constexpr HelpTopic helpTopics[] = {
     {"settingsAppearance", "gui/appearance.md#appearance"},
     {"settingsCatalog", "gui/catalog-settings.md#catalog-settings"},
     // The Preview group has its own F1 target inside Catalog.
+    {"sensitiveAssets", "gui/catalog-settings.md#sensitive-assets"},
+    {"showSensitive", "gui/preview.md#sensitive-pictures"},
     {"settingsPreview", "gui/preview-settings.md#preview-settings"},
     {"settingsKeyboard", "gui/keyboard.md#keyboard"},
     {"commandPalette", "gui/palette.md#command-palette"},

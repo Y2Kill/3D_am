@@ -208,6 +208,12 @@ TEST(CatalogQuery, EditorValues) {
     perf::take(db.exec("INSERT INTO asset_tags SELECT asset_id,'Red','red' FROM asset_tags WHERE tag='red' LIMIT 1"));
   }
   auto reader = perf::take(query::Service::open(w.root));
+  const std::set<std::string> expected{"red", "scarlet", "crimson"};
+  for (const auto& word : {"scarLET", "Crimson", "RED"}) {
+    EXPECT_EQ(perf::take(reader.tag_keys({std::string(" ") + word + " "})), expected);
+    auto filter = perf::take(query::parse(std::string("tag:") + word));
+    EXPECT_EQ(perf::take(reader.count(filter)).at("count"), 4);
+  }
   auto values = perf::take(reader.editor_values());
   auto hits = perf::take(values.filter(false, " scarLET ", 1));
   ASSERT_EQ(hits.size(), 1u);

@@ -175,7 +175,7 @@ bool rejectsWrongLibrary(const QString& path) {
 #include "../support/project_pictures.hpp"
 
 #ifdef AM_WITH_RENDER3D
-bool projectFixture(const QString& path) {
+bool projectFixture(const QString& path, bool sensitive) {
   namespace mf = three_mf_test;
   using namespace pictures_test;
   try {
@@ -193,6 +193,7 @@ bool projectFixture(const QString& path) {
       auto a = perf::asset({},i);
       a.files = std::move(files);
       a.metadata = {{"title",title}};
+      if (sensitive) a.metadata["tags"] = {"NsFw"};
       perf::create(writer,a,root/"scratch");
     };
     add(0,"A Mixed",{{"desk.3mf",uuid(),package(png(7))},{"none.3mf",uuid(),mf::project(mf::model())},

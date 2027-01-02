@@ -1,6 +1,7 @@
 #include "am/application/user_config.hpp"
 #include "am/domain/file_types.hpp"
 #include "am/foundation/uuid.hpp"
+#include "am/foundation/tag_key.hpp"
 #include <set>
 #include <algorithm>
 #include <cstdlib>
@@ -301,6 +302,22 @@ Result<void> parse_config(ConfigFile file, std::string_view text, UserConfig& ta
       target.logging_enabled = doc["logging"]["enabled"].value_exact<bool>().value_or(true);
       target.logging_detailed = doc["logging"]["detailed"].value_exact<bool>().value_or(false);
       target.theme = *theme;
+      const auto sensitive = doc["sensitive_assets"];
+      target.blur_sensitive = sensitive["blur"].value_exact<bool>().value_or(false);
+      target.sensitive_tags = {"nsfw"};
+      if (const auto* list = sensitive["tags"].as_array()) {
+        std::vector<std::string> names;
+        std::set<std::string> keys;
+        bool valid = true;
+        for (const auto& entry : *list) {
+          auto name = entry.value_exact<std::string>();
+          if (!name) { valid = false; break; }
+          auto key = unicode::tag_search_key(*name);
+          if (!key) { valid = false; break; }
+          if (!key->empty() && keys.insert(*key).second) names.push_back(*name);
+        }
+        if (valid) target.sensitive_tags = std::move(names);
+      }
       target.show_tooltips = doc["show_tooltips"].value_exact<bool>().value_or(true);
       target.active = *active;
       target.last_id = *id;
@@ -424,6 +441,9 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
       doc.insert("write_changes", config.write_changes);
       if (std::find(source_kinds.begin(), source_kinds.end(), config.last_source_kind) != source_kinds.end())
         doc.insert("last_source_kind", config.last_source_kind);
+      toml::array sensitiveTags;
+      for (const auto& name : config.sensitive_tags) sensitiveTags.push_back(name);
+      doc.insert("sensitive_assets", toml::table{{"blur", config.blur_sensitive}, {"tags", std::move(sensitiveTags)}});
       doc.insert("show_tooltips", config.show_tooltips);
       doc.insert("workspace", config.active);
       doc.insert("library_id", config.last_id);
@@ -492,6 +512,8 @@ Result<std::string> format_config(ConfigFile file, const UserConfig& config, std
         if (!doc.contains(key.str())) doc.insert(key.str(), value);
       }
       if (file == ConfigFile::ui) {
+        if (const auto* old = original["sensitive_assets"].as_table())
+          for (const auto& [key, value] : *old) doc["sensitive_assets"].as_table()->insert(key.str(), value);
         if (const auto* old = original["logging"].as_table())
           for (const auto& [key, value] : *old) doc["logging"].as_table()->insert(key.str(), value);
       }

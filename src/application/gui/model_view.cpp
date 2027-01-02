@@ -1,4 +1,5 @@
 #include "model_view.hpp"
+#include "catalog.hpp"
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -33,6 +34,7 @@ void ModelView::setScene(model::Scene mesh, Camera camera) {
   mesh_ = std::move(mesh);
   camera_ = camera;
   image_ = {};
+  emit frameCleared();
   update();
   schedule();
 }
@@ -100,7 +102,10 @@ void ModelView::paintEvent(QPaintEvent*) {
       for (int x = 0; x < width(); x += 12)
         p.fillRect(x, y, 12, 12, ((x+y)/12)%2 ? Qt::gray : Qt::lightGray);
   } else p.fillRect(rect(), color());
-  if (!image_.isNull()) p.drawImage(rect(), image_);
+  if (!image_.isNull()) {
+    if (obscured) p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.drawImage(rect(), pictureForPaint(image_, obscured, PicturePlace::model));
+  }
 }
 void ModelView::resizeEvent(QResizeEvent*) { schedule(); }
 void ModelView::showEvent(QShowEvent*) { schedule(); }

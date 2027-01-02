@@ -40,6 +40,7 @@ class DraftQueue final : public QObject {
   QString summary(const QString& id, const Name& original = {}) const;
   QStringList tags;
   am::catalog::query::EditorValues choices;
+  const TagKeys& projectedTags(const QString& id);
   void reloadValues();
   void reloadSources();
   void rememberSourceKind(const std::string& kind);
@@ -78,6 +79,7 @@ class DraftQueue final : public QObject {
   QLabel* status;
   QList<QToolButton*> buttons;
   QMap<QString, Entry> entries;
+  QHash<QString, TagKeys> projectedKeys;
   QStringList order, queue;
   QString active, selected;
   QElapsedTimer writeTime;

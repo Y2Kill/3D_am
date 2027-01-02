@@ -2,6 +2,7 @@
 #include "connections.hpp"
 #include <QAbstractTableModel>
 #include <optional>
+#include <set>
 #include <nlohmann/json.hpp>
 #include <QCache>
 #include <QImage>
@@ -39,7 +40,13 @@ struct AssetRow {
   QString summary() const;
 };
 
+enum class PictureState { clear, pending, hidden, unavailable };
+using TagKeys = std::set<std::string>;
+
 struct AssetDetails {
+  std::shared_ptr<const TagKeys> sensitive;
+  TagKeys confirmed;
+  bool known = false;
   QString tags, categories, description, modified, health;
   QStringList paths;
 };
@@ -81,6 +88,13 @@ public:
   void retryPage();
   void cancelBatch();
   int loaded() const { return static_cast<int>(rows.size()); }
+  bool filteringPictures() const { return !sensitiveTags.empty(); }
+  PictureState pictureState(int row) const;
+  void configurePictures(std::vector<std::string> tags, bool force = false);
+  void refreshPictures() { if (filteringPictures()) configurePictures(sensitiveTags, true); }
+  QSet<int> inspected;
+  PictureState draftState = PictureState::clear;
+  std::function<const TagKeys&(const QString&)> draftTags;
   void checkIndex();
   void invalidateFiles(const QString& library, const QString& asset);
   std::shared_ptr<am::application::ProjectCache> projectCache;
@@ -106,6 +120,8 @@ signals:
   void stale();
   void projection(bool outdated);
   void failed(QString message);
+  void picturesChanged();
+  void picturesReset();
   void detailsReady();
   void coverReady(int row);
 private:
@@ -145,6 +161,10 @@ private:
   qint64 imageBytes = 0;
   QCache<QString, CachedCover> images;
   QHash<int, std::stop_source> pending;
+  // Only the serial views worker touches the contents of a given snapshot.
+  using Dictionary = std::map<QString, std::shared_ptr<const TagKeys>>;
+  std::shared_ptr<Dictionary> dictionary;
+  std::vector<std::string> sensitiveTags;
   QHash<int, AssetDetails> extra;
   QSet<int> requested;
   std::stop_source queryStop, viewStop;

@@ -1,4 +1,5 @@
 #include "icons.hpp"
+#include "edit_form.hpp"
 #include "inspector.hpp"
 #include "window_rules.hpp"
 #include "am/services/model_axis.hpp"
@@ -613,6 +614,53 @@ ScalarInput bulkScalar(QVBoxLayout* box, QString title, const nlohmann::json& de
 }
 QString validateInput(const nlohmann::json& def, const std::string& type, const nlohmann::json& value, QLineEdit* unit) {
   return validateScalar(def, type, value, unit);
+}
+
+std::function<void()> rules::tagField(QVBoxLayout* box, const Values& choices,
+                                      std::vector<std::string>& values, std::function<void()> changed) {
+  auto* chips = new ChipLayout(box, false);
+  auto* host = chips->parentWidget();
+  auto add = [=, &values](const J& value, bool initial) {
+    const auto name = value.get<std::string>();
+    if (!initial) {
+      auto id = am::unicode::tag_search_key(name);
+      if (!id || id->empty()) return;
+      for (const auto& other : values) {
+        auto existing = am::unicode::tag_search_key(other);
+        if (existing && *existing == *id) return;
+      }
+      values.push_back(name);
+      changed();
+    }
+    auto* label = chip(chips, q(name), false, false, [=, &values] {
+      std::erase(values, name);
+      for (auto* item : host->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
+        if (item->property("sensitiveTag").toString() == q(name)) {
+          item->hide();
+          item->deleteLater();
+        }
+      chips->invalidate();
+      host->updateGeometry();
+      changed();
+    });
+    label->parentWidget()->setProperty("sensitiveTag", q(name));
+    label->parentWidget()->findChild<QPushButton*>("chipAction")->setAutoDefault(false);
+    if (!initial) {
+      auto* input = host->findChild<QLineEdit*>("tagInput");
+      chips->removeWidget(input);
+      chips->addWidget(input);
+    }
+    chips->invalidate();
+    host->updateGeometry();
+  };
+  for (const auto& name : values) add(name, true);
+  auto finish = tagInput(box, choices, [add](const J& value, bool) { add(value, false); });
+  auto* edit = box->parentWidget()->findChild<QLineEdit*>("tagInput");
+  box->removeWidget(edit);
+  chips->addWidget(edit);
+  edit->setPlaceholderText(Inspector::tr("Add tag"));
+  key(edit, Qt::Key_Return, finish);
+  return finish;
 }
 
 void NewAsset::classification(QVBoxLayout* box, bool category) {

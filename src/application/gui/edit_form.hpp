@@ -11,7 +11,12 @@
 #include <QVBoxLayout>
 #include <vector>
 
+namespace am::catalog::query { struct EditorValues; }
+
 namespace rules {
+std::function<void()> tagField(QVBoxLayout*, const am::catalog::query::EditorValues&,
+                               std::vector<std::string>&, std::function<void()> changed);
+
 class Form final : public QDialog {
  public:
   QFormLayout* rows = new QFormLayout;

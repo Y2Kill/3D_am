@@ -1,4 +1,6 @@
 #include "icons.hpp"
+#include "edit_form.hpp"
+#include "draft_queue.hpp"
 #include "window_rules.hpp"
 #ifdef AM_GUI_CONTAINER
 #include "inspector.hpp"
@@ -264,6 +266,9 @@ public:
     reset->setObjectName("restoreSizes");
     reset->setToolTip(tr("Restore the default card sizes and table row heights."));
     controls->addWidget(reset, 0, Qt::AlignLeft);
+    rules::addSection(controls, tr("Sensitive assets"));
+    controls->addWidget(sensitive = new QWidget);
+    sensitive->setObjectName("sensitiveAssets");
     controls->addStretch();
     connect(reset, &QPushButton::clicked, this, [this] {
       for (int i = 0; i < 3; ++i) {
@@ -280,7 +285,7 @@ public:
   app::ThumbnailSizes values() const { return {boxes[0]->value(), boxes[1]->value(), boxes[2]->value()}; }
   app::RowHeights heights() const { return {rowBoxes[0]->value(), rowBoxes[1]->value(), rowBoxes[2]->value()}; }
   int rowHeight() const { return heightBox->currentData().toInt(); }
-  QWidget* previewSettings;
+  QWidget *previewSettings, *sensitive;
   void arrange(int width) {
     int wide = 0;
     for (auto* check : checks) wide += check->sizeHint().width() + rules::gap;
@@ -544,6 +549,20 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   auto* fit = new QCheckBox(tr("Fit images to the panel"));
   fit->setChecked(current.preview_fit);
   form->addRow(fit);
+  auto* section = catalogPage->sensitive;
+  auto* sensitive = new QVBoxLayout(section);
+  rules::applySpacing(sensitive, 0);
+  auto* blur = new QCheckBox(tr("Blur pictures of assets with these tags"));
+  blur->setObjectName("blurSensitive");
+  blur->setChecked(config.data.blur_sensitive);
+  sensitive->addWidget(blur);
+  auto selectedTags = config.data.sensitive_tags;
+  std::function<void()> updateTags;
+  auto finishTags = rules::tagField(sensitive, drafts->choices, selectedTags, [&] { if (updateTags) updateTags(); });
+  auto* tagEdit = section->findChild<QLineEdit*>("tagInput");
+  auto* noTags = new QLabel(tr("No tags selected. No pictures will be blurred."));
+  noTags->setObjectName("noSensitiveTags");
+  sensitive->addWidget(noTags);
   auto* shortcuts = new KeyboardPage(config, keysEditable, catalog->isTable(), commands);
   auto* general = new QWidget;
   general->setWindowTitle(tr("General"));
@@ -778,9 +797,11 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   layout->addWidget(buttons);
   auto* apply = buttons->button(Box::Apply);
   const auto refreshButtons = [&] {
+    noTags->setVisible(blur->isChecked() && selectedTags.empty());
     const bool valid = app::valid_sizes(catalogPage->values()) && app::valid_heights(catalogPage->heights());
     const bool dirty = appearanceEditable &&
-        (appearance->selectedTheme() != config.data.theme || timing->currentData().toString().toStdString() != config.data.write_changes ||
+        (blur->isChecked() != config.data.blur_sensitive || selectedTags != config.data.sensitive_tags ||
+         !tagEdit->text().trimmed().isEmpty() || appearance->selectedTheme() != config.data.theme || timing->currentData().toString().toStdString() != config.data.write_changes ||
          start->currentData().toString().toStdString() != config.data.startup_library ||
          keepDays() != config.data.job_history_days ||
          enabled->isChecked() != config.data.logging_enabled ||
@@ -801,6 +822,10 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
   };
   const auto commit = [&] {
     if (appearanceEditable) {
+      finishTags();
+      config.data.sensitive_tags = selectedTags;
+      config.data.blur_sensitive = blur->isChecked();
+      catalog->applySensitive();
       config.data.startup_library = start->currentData().toString().toStdString();
       config.data.job_history_days = keepDays();
       jobsWindow->retentionChanged(keepDays());
@@ -851,6 +876,8 @@ void MainWindow::settingsDialog(bool keyboard, bool previewPage) {
     refresh();
     refreshButtons();
   };
+  updateTags = refreshButtons;
+  connect(tagEdit, &QLineEdit::textChanged, buttons, refreshButtons);
   for (auto* box : pages->findChildren<QCheckBox*>())
     connect(box, &QCheckBox::toggled, buttons, refreshButtons);
   for (auto* combo : pages->findChildren<QComboBox*>())

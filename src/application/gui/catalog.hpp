@@ -36,6 +36,11 @@ struct CardLayout {
   QString titleText(const AssetRow& row) const;
 };
 
+// Only the final paint path sees this reduced raster.
+enum class PicturePlace { card, table, editor, preview, viewer, separate, model };
+extern std::function<void(PicturePlace, const QImage&, const QImage&)> observePicture;
+QImage pictureForPaint(const QImage& image, bool obscure, PicturePlace place);
+
 class Catalog final : public QWidget {
   Q_OBJECT
 public:
@@ -71,6 +76,7 @@ public:
   Qt::SortOrder sortOrder() const { return dir == "asc" ? Qt::AscendingOrder : Qt::DescendingOrder; }
   void setSize(int size);
   void updatePresets();
+  void applySensitive();
   const app::CardFields& cardFields() const { return fields; }
   void setCardFields(app::CardFields value);
   static QPixmap sampleCard(const QWidget& widget, int edge, app::CardFields fields, bool tags);

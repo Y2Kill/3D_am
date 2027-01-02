@@ -2,6 +2,7 @@
 #include "translations.hpp"
 #include "source_input.hpp"
 #include "draft_queue.hpp"
+#include "am/foundation/tag_key.hpp"
 #include "file_actions.hpp"
 #include "job_center.hpp"
 #include "am/application/asset_service.hpp"
@@ -148,6 +149,7 @@ void DraftQueue::reset() {
   loaded = false;
   selected.clear();
   entries.clear();
+  projectedKeys.clear();
   order.clear();
   tags.clear();
   choices = {};
@@ -157,6 +159,7 @@ void DraftQueue::reset() {
 
 void DraftQueue::open() {
   reset();
+  window->catalog->model->draftState = PictureState::pending;
   const auto library = window->libraryId.toStdString();
   const auto root = window->libraryPath.toStdU16String();
   const auto epoch = window->generation;
@@ -164,7 +167,10 @@ void DraftQueue::open() {
     auto drafts = app::DraftStore(directory, library).load();
     QMetaObject::invokeMethod(this, [this, epoch, drafts = std::move(drafts)] {
       if (window->closed || window->generation != epoch) return;
+      auto* model = window->catalog->model;
       if (!drafts) {
+        model->draftState = PictureState::unavailable;
+        if (model->filteringPictures()) emit model->picturesChanged();
         window->warn(tr("Cannot open saved drafts. Editing is disabled.") + " " + message(drafts.error()), drafts.error().message_id);
         return;
       }
@@ -175,6 +181,8 @@ void DraftQueue::open() {
         order.append(id);
         update(id);
       }
+      model->draftState = PictureState::clear;
+      if (model->filteringPictures()) emit model->picturesChanged();
       update();
       if (!entries.empty() && editable()) prompt(true);
     });
@@ -249,6 +257,7 @@ void DraftQueue::update(const QString& id) {
                  queue.contains(id) && bulkPending(id.toStdString()) ? AssetRow::Waiting :
                  active == id || queue.contains(id) ? AssetRow::Writing :
                  i->problem.isEmpty() ? AssetRow::Dirty : AssetRow::Failed;
+    projectedKeys.remove(id);
     window->catalog->model->setEdit(id, state);
   }
   auto text = tr("%1 unsaved").arg(entries.size());
@@ -336,6 +345,22 @@ QString DraftQueue::addTogether(const Json& details, std::vector<Request> action
     update(id);
   }
   return {};
+}
+
+const TagKeys& DraftQueue::projectedTags(const QString& id) {
+  const auto cached = projectedKeys.constFind(id);
+  if (cached != projectedKeys.cend()) return cached.value();
+  auto& result = projectedKeys[id];
+  const auto it = entries.constFind(id);
+  if (it == entries.cend()) return result;
+  const auto projected = app::projected(it->draft);
+  if (projected && projected->contains("metadata")) {
+    for (const auto& tag : projected->at("metadata").value("tags", Json::array())) {
+      auto key = am::unicode::tag_search_key(tag.get_ref<const std::string&>());
+      if (key) result.insert(std::move(*key));
+    }
+  }
+  return result;
 }
 
 Json DraftQueue::overlay(const Json& data) const {

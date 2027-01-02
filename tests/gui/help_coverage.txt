@@ -7,7 +7,7 @@ quick-start|About|help.about about
 quick-start|safe mode|safe
 appearance|Settings|file.settings settingsAppearance theme.system theme.light theme.dark
 appearance|Workspace|workspace.save_current workspace.save workspace.switch workspace.rename workspace.delete workspace.reset workspace.default switch saveWorkspace renameWorkspace deleteWorkspace view.toolbar
-catalog-settings|Catalog settings|settingsCatalog card.title card.formats card.files card.size card.tooltips
+catalog-settings|Catalog settings|view.blur_sensitive settingsCatalog card.title card.formats card.files card.size card.tooltips
 catalog|Table|cards table sizeMenu Facets context-cards context-table context-columns view.toggle_catalog view.cards view.table view.tags view.columns size.small size.medium size.large
 catalog|Sort By|sortMenu sort.title sort.files sort.size sort.added sort.modified sort.asc sort.desc
 catalog|Copy ID|asset.copy_id

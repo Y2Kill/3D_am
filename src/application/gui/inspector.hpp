@@ -98,6 +98,10 @@ class Inspector final : public QObject {
   bool eventFilter(QObject*, QEvent*) override;
 
  private:
+  friend class Catalog;
+  bool revealed = false;
+  QPushButton *pictureShow = nullptr, *modelShow = nullptr;
+  void syncSensitive();
   friend class FileActions;
   friend class WorkingCopies;
   QWidget* copyBanner = nullptr;

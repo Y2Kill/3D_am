@@ -396,6 +396,7 @@ void MainWindow::acceptStartup() {
     restoring = true;
     config = std::move(*model->initialSettings);
     model->initialSettings.reset();
+    catalog->applySensitive();
     for (const auto& problem : config.libraries.warnings) warn(guiMessage(problem), problem.message_id);
     connections->sync(config.libraries);
     logDirectory = options.logDir;

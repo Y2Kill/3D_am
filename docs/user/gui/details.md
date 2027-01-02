@@ -101,3 +101,7 @@ By default, moving to another Asset or selecting several Assets starts a backgro
 If another process owns the library, the writer waits. For a failed write, check the current revision and the list in Details. **Retry** reapplies your actions to the current version. Where a supporting claim prevents a replacement, choose **Replace** only if you want to lose that claim. **Discard** in Details drops just this Asset's draft.
 
 When closing the window or switching libraries, wait for active writes. For remaining drafts choose **Write**, **Discard** or **Cancel**. Reopening a library with saved drafts presents the same choices. **Cancel** keeps them available for review.
+
+## Sensitive cover
+
+The Edit Details cover follows [Sensitive assets](catalog-settings.md#sensitive-assets). Adding a matching tag to a draft blurs the picture immediately. Removing the last matching saved tag takes effect after the change is written. Use **Show** in Preview to see the picture temporarily.
