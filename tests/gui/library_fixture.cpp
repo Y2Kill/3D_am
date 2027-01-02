@@ -173,6 +173,61 @@ bool rejectsWrongLibrary(const QString& path) {
 
 #include "../performance/gen_library/plan.hpp"
 
+QString textFixture(const QString& path, const QString& fixtures, bool other, bool damage) {
+  try {
+    const auto root = std::filesystem::path(path.toStdU16String());
+    auto library = perf::take(am::library::Library::init(root)).library_id;
+    auto writer = perf::take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::take(writer.indexer().rebuild());
+    auto uuid = [] { return am::Uuid::v4().to_string(); };
+    std::ifstream image(std::filesystem::path(fixtures.toStdU16String()) / "base.jpg",std::ios::binary);
+    if (!image) return {};
+    auto mixed = perf::asset({},0);
+    mixed.metadata = {{"title","Workshop helmet"}};
+    mixed.files = {{"README.txt",uuid(),"\xef\xbb\xbfWorkshop helmet\n\nPrint settings\n  Layer height  0.05 mm"},
+                   {"helmet.stl",uuid(),"solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\n"
+                                       "vertex 0 20 0\nendloop\nendfacet\nendsolid a\n"},
+                   {"front.jpg",uuid(),std::string(std::istreambuf_iterator<char>(image),{})},
+                   {"LICENSE.MD",uuid(),"# License\n<b>plain</b> [link](https://example.invalid/)"},
+                   {"assembly.pdf",uuid(),"manual"},{"demo.mp4",uuid(),"video"},{"helmet.lys",uuid(),"project"},
+                   {"example.url",uuid(),"link"},{"broken.jpg",uuid(),"not a picture"}};
+    perf::create(writer,mixed,root / "scratch");
+    auto text = perf::asset({},1);
+    text.metadata = {{"title","Instructions"}};
+    text.files = {{"README",uuid(),other ? "Other library" : "First line"},
+                  {"license",uuid(),std::string("\xff\xfe\x41\0",4)},
+                  {"COPYING",uuid(),"\xef\xf0\xe8\xe2\xe5\xf2"},
+                  {"empty.txt",uuid(),""},{"binary.txt",uuid(),std::string("A\0B",3)},
+                  {"large.txt",uuid(),std::string(1048575,'a') + "Жend"},
+                  {"broken.txt",uuid(),"\xfe\xff\xd8\x01"}};
+    if (damage) text.files.push_back({"damaged.txt",uuid(),"Synthetic entry"});
+    perf::create(writer,text,root / "scratch");
+    if (damage) {
+      // Corrupt only the synthetic entry, leaving the manifest readable.
+      std::streamoff offset = -1;
+      {
+        auto snap = perf::take(writer.library().assets().snapshot({library,text.id}));
+        for (const auto& entry : snap.archive().entries())
+          if (entry.raw_name.ends_with("/damaged.txt")) offset = static_cast<std::streamoff>(entry.data_offset);
+      }
+      const auto zip = root / "assets" / text.id.substr(text.id.size()-2) / (text.id+".zip");
+      std::fstream file(zip,std::ios::binary | std::ios::in | std::ios::out);
+      if (offset < 0 || !file.seekg(offset)) return {};
+      const auto b = file.get();
+      if (b < 0 || !file.seekp(offset).put(static_cast<char>(b ^ 1))) return {};
+    }
+    auto trash = perf::asset({},2);
+    trash.metadata = {{"title","Old notes"}};
+    trash.files = {{"notes.md",uuid(),"In Trash"}};
+    perf::create(writer,trash,root / "scratch");
+    perf::take(writer.trash({library,trash.id}));
+    return QString::fromStdString(library);
+  } catch (const std::exception& ex) {
+    std::cerr << ex.what() << std::endl;
+    return {};
+  }
+}
+
 QString copyFixture(const QString& path, const QString& fixtures) {
   try {
     const auto root = std::filesystem::path(path.toStdU16String());
@@ -337,6 +392,11 @@ static bool populateViewer(const QString& path, const QString& fixtures, bool in
         a.files[2].bytes = studioView(i, true, "PNG");
         if (a.files[1].bytes.empty() || a.files[2].bytes.empty()) return false;
         a.files[3].bytes = a.files[1].bytes;
+        if (!i) {
+          a.files.push_back({"README.txt",uuid(),"Oak chair\n\nAssembly\n  Attach the seat to the frame.\n  Tighten the four screws."});
+          a.files.push_back({"LICENSE.md",uuid(),"For personal use."});
+          a.files.push_back({"assembly.pdf",uuid(),"Synthetic manual"});
+        }
       }
       if (shapes) {
         const QSize sizes[] = {{320, 80}, {80, 320}, {2, 2}};

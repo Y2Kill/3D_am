@@ -82,3 +82,22 @@ TEST(TextEncoding, Cp1251CannotEncodeReplacementCharacter) {
   std::string out;
   EXPECT_FALSE(encode("\xef\xbf\xbd", Codepage::cp1251, out));
 }
+
+TEST(TextEncoding, Preview) {
+  RecordProperty("req", "K-63");
+  EXPECT_EQ(decode_preview({}, false), "");
+  EXPECT_EQ(decode_preview(bytes("Plain\nТекст"), false), "Plain\nТекст");
+  EXPECT_EQ(decode_preview(bytes({0xef,0xbb,0xbf,'A'}), false), "A");
+  EXPECT_EQ(decode_preview(bytes({0xff,0xfe,0x3d,0xd8,0x00,0xde}), false), "😀");
+  EXPECT_EQ(decode_preview(bytes({0xfe,0xff,0,65}), false), "A");
+  EXPECT_EQ(decode_preview(bytes({0xef,0xf0,0xe8,0xe2,0xe5,0xf2}), false), "привет");
+  EXPECT_EQ(decode_preview(bytes("Page 1\n\fPage 2"), false), "Page 1\n\fPage 2");
+  EXPECT_FALSE(decode_preview(bytes({0,'A'}), false));
+  EXPECT_FALSE(decode_preview(bytes({0xef,0xbb,0xbf,0xc1,0xa1}), false));
+  EXPECT_FALSE(decode_preview(bytes({0x98,0xff}), false));
+  EXPECT_FALSE(decode_preview(bytes({0xff,0xfe,0,0xdc}), true));
+  for (auto input : {bytes({'A',0xf0,0x9f,0x98}), bytes({0xfe,0xff,0,65,0xd8,0x3d})}) {
+    EXPECT_FALSE(decode_preview(input, false));
+    EXPECT_EQ(decode_preview(input, true), "A");
+  }
+}

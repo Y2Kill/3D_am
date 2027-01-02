@@ -23,6 +23,10 @@ Select an STL, PLY, OBJ or 3MF in Files or use the [model controls](preview.md#v
 
 With focus on the model list, **Left** and **Right** switch models. Click the model or focus it with **Tab** to use the [camera keys](keyboard.md#3d-view). Press **Tab** to leave the model and resume browsing.
 
+## Read text
+
+Choose [Text](preview.md#read-text) to read and copy text in either viewer window. When the text itself has focus, the arrow keys move within the text. With focus on the text file list or its buttons, **Left** and **Right** switch text files. Press **Esc** to close the viewer.
+
 ## Browse images
 
 Both viewer windows show [original names](files.md#original-names) in the file and image lists. Hover over a file to see its source path.

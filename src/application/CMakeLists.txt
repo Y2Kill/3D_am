@@ -27,7 +27,7 @@ if(AM_WITH_CONTAINER)
   set_property(SOURCE common/messages.cpp APPEND PROPERTY OBJECT_DEPENDS
     "${AM_MESSAGES};${CMAKE_CURRENT_BINARY_DIR}/generated/messages_resource.hpp")
   target_sources(am_application PRIVATE common/library_list.cpp common/user_config.cpp common/window_owner.cpp common/edit_draft.cpp common/window_bulk.cpp common/query_service.cpp common/metadata_service.cpp)
-  target_sources(am_application PRIVATE common/catalog_session.cpp common/thumbnail.cpp common/copy_extract.cpp
+  target_sources(am_application PRIVATE common/catalog_session.cpp common/catalog_text.cpp common/thumbnail.cpp common/copy_extract.cpp
     common/copy_store.cpp common/open_copy.cpp common/copy_return.cpp)
   if(AM_WITH_RENDER3D)
     target_compile_definitions(am_application PUBLIC AM_WITH_RENDER3D)

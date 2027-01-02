@@ -89,6 +89,7 @@ struct Frames final : model::Renderer {
 };
 #endif
 bool modelFixture(const QString&, const QString&);
+QString textFixture(const QString&, const QString&, bool other = false, bool damage = false);
 #include "draft_queue.hpp"
 #include "source_input.hpp"
 bool sourcesFixture(const QString&, const QString&);
@@ -1626,6 +1627,24 @@ private slots:
     check("modelUp", up);
     check("fitModel", panel->actions->findChild<QToolButton*>("fitModel"));
 #endif
+    const auto notes = dir.filePath("notes");
+    QVERIFY(!textFixture(notes,qEnvironmentVariable("AM_VIEWER_IMAGES")).isEmpty());
+    window.openLibrary(notes);
+    QTRY_VERIFY2_WITH_TIMEOUT(catalog->model->rowCount() == 2 &&
+                              (catalog->model->row(0).title == "Workshop helmet" ||
+                               catalog->model->row(1).title == "Workshop helmet"),
+                              qPrintable(QString::number(catalog->model->rowCount())),waitMs);
+    chooseRow(catalog,catalog->model->row(0).title == "Workshop helmet" ? 0 : 1);
+    auto* notesPane = catalog->inspector;
+    auto* reader = notesPane->preview->findChild<QPlainTextEdit*>("textReader");
+    QTRY_COMPARE_WITH_TIMEOUT(notesPane->files->topLevelItemCount(),9,waitMs);
+    notesPane->files->setCurrentItem(notesPane->files->findItems("README.txt",Qt::MatchExactly).value(0));
+    QTRY_VERIFY2_WITH_TIMEOUT(!reader->toPlainText().isEmpty(),qPrintable(notesPane->heading->text()),waitMs);
+    check("textReader",reader);
+    check("modeText",notesPane->preview->findChild<QToolButton*>("modeText"));
+    check("textControls",notesPane->preview->findChild<QComboBox*>("texts"));
+    notesPane->files->setCurrentItem(notesPane->files->findItems("assembly.pdf",Qt::MatchExactly).value(0));
+    check("previewOpen",notesPane->preview->findChild<QPushButton*>("previewOpen"));
     const auto emptyLib = dir.filePath("empty");
     initLibrary(emptyLib);
     window.openLibrary(emptyLib);
@@ -9860,6 +9879,8 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(pane->files->currentItem() &&
                              pane->files->currentItem()->text(0) == "image.dat", waitMs);
     QCOMPARE(pane->files->currentItem()->data(0, Qt::UserRole).toInt(), 3);
+    QVERIFY(pane->files->currentItem()->data(0,Qt::AccessibleDescriptionRole).toString().isEmpty());
+    QCOMPARE(pane->preview->findChild<QComboBox*>("pictures")->currentText(),"image.dat");
     QFile note(dir.filePath("readme.txt"));
     QVERIFY(note.open(QFile::WriteOnly));
     note.write("New content");
@@ -10520,8 +10541,8 @@ private slots:
     QVERIFY(row < 4);
     chooseRow(c,row);
     auto* up = panel->actions->findChild<QToolButton*>("modelUp");
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),waitMs);
-    panel->modes->findChild<QToolButton*>("mode3D")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(panel->parentWidget()->findChild<QWidget*>("previewModes")->isVisible(),waitMs);
+    panel->parentWidget()->findChild<QToolButton*>("mode3D")->click();
     QTRY_VERIFY_WITH_TIMEOUT(up->isEnabled() && panel->view->scene(),waitMs);
     const auto items = panel->axisMenu->actions();
     items[2]->trigger();
@@ -10560,9 +10581,9 @@ private slots:
     w.openLibrary(lib);
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
     chooseRow(c,c->model->row(0).title == "Fluted vase" ? 0 : 1);
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->parentWidget()->findChild<QWidget*>("previewModes")->isVisible(),waitMs);
     QSignalSpy ready(view,&ModelView::rendered);
-    panel->modes->findChild<QToolButton*>("mode3D")->click();
+    panel->parentWidget()->findChild<QToolButton*>("mode3D")->click();
     QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() && up->isEnabled(),waitMs);
     QCOMPARE(up->text(),"Up: Z");
     QCOMPARE(up->accessibleName(),up->text());
@@ -10705,8 +10726,8 @@ private slots:
     action(w,"library.show_trash")->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(c->model->rowCount() == 1 && c->model->row(0).trashed,waitMs);
     chooseRow(c,0);
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible(),waitMs);
-    panel->modes->findChild<QToolButton*>("mode3D")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(panel->parentWidget()->findChild<QWidget*>("previewModes")->isVisible(),waitMs);
+    panel->parentWidget()->findChild<QToolButton*>("mode3D")->click();
     QTRY_VERIFY_WITH_TIMEOUT(view->scene() && up->isEnabled(),waitMs);
     items[4]->trigger();
     QCOMPARE(up->text(),"Up: -Y");
@@ -10735,7 +10756,7 @@ private slots:
     view->useRenderer(&frames);
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(), 2, waitMs);
     chooseRow(c, c->model->row(0).title == "Fluted vase" ? 0 : 1);
-    QTRY_VERIFY_WITH_TIMEOUT(panel->modes->isVisible() && actions->reason(pane).isEmpty(), waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->parentWidget()->findChild<QWidget*>("previewModes")->isVisible() && actions->reason(pane).isEmpty(), waitMs);
     pane->preview->findChild<QToolButton*>("mode3D")->click();
     QTRY_VERIFY_WITH_TIMEOUT(view->scene() && view->scene()->triangles() == 4224, waitMs);
     view->setFocus();
@@ -10996,7 +11017,7 @@ private slots:
         const auto mode = prefix + (model ? "3d-" : "2d-");
         if (model) {
           QSignalSpy rendered(panel->view,&ModelView::rendered);
-          QTest::mouseClick(panel->modes->findChild<QToolButton*>("mode3D"),Qt::LeftButton);
+          QTest::mouseClick(panel->parentWidget()->findChild<QToolButton*>("mode3D"),Qt::LeftButton);
           QTRY_VERIFY2_WITH_TIMEOUT(!rendered.isEmpty(),qPrintable(panel->findChild<QLabel*>("modelStatus")->text()),waitMs);
         }
         shot(&win,mode+"catalog");
@@ -11030,7 +11051,7 @@ private slots:
         }
         if (model) {
           images.clear();
-          QTest::mouseClick(panel->modes->findChild<QToolButton*>("mode2D"),Qt::LeftButton);
+          QTest::mouseClick(panel->parentWidget()->findChild<QToolButton*>("mode2D"),Qt::LeftButton);
           QTRY_VERIFY2_WITH_TIMEOUT(!images.isEmpty(),qPrintable(pane->heading->text()),waitMs);
         }
       }
@@ -11069,7 +11090,7 @@ private slots:
     QCOMPARE(files->topLevelItemCount(), 22);
     QCOMPARE(panel->models->count(), 20);
     QVERIFY(!view->scene());
-    QVERIFY(panel->modes->isVisible());
+    QVERIFY(panel->parentWidget()->findChild<QWidget*>("previewModes")->isVisible());
     QVERIFY(!panel->showModel->isVisible());
     auto* two = preview->findChild<QToolButton*>("mode2D");
     auto* three = preview->findChild<QToolButton*>("mode3D");
@@ -11219,7 +11240,7 @@ private slots:
     QVERIFY(!panel->findChild<QToolButton*>("nextModel")->isEnabled());
     chooseRow(catalog, 1-vase);
     QTRY_VERIFY_WITH_TIMEOUT(panel->showModel->isVisible(), waitMs);
-    QVERIFY(!panel->modes->isVisible());
+    QVERIFY(!panel->parentWidget()->findChild<QWidget*>("previewModes")->isVisible());
     QVERIFY(!view->scene());
     panel->showModel->click();
     QTRY_VERIFY_WITH_TIMEOUT(view->scene(), waitMs);
@@ -11251,6 +11272,256 @@ private slots:
     QVERIFY(!inspector->preview->findChild<QWidget*>("modelPanel"));
   }
 #endif
+  void viewerText() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT") + "/reader-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(dir.isValid() && !textFixture(options.initialLibrary,qEnvironmentVariable("AM_VIEWER_IMAGES"),false,true).isEmpty());
+    MainWindow win(options);
+    win.show();
+    auto* c = win.findChild<Catalog*>();
+    auto* pane = c->inspector;
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
+    chooseRow(c,c->model->row(0).title == "Instructions" ? 0 : 1);
+    auto* reader = pane->preview->findChild<QPlainTextEdit*>("textReader");
+    auto* reason = pane->preview->findChild<QLabel*>("previewReason");
+    auto* list = pane->preview->findChild<QComboBox*>("texts");
+    auto* open = pane->preview->findChild<QPushButton*>("previewOpen");
+    QTRY_COMPARE_WITH_TIMEOUT(reader->toPlainText(),"First line",waitMs);
+    QCOMPARE(list->accessibleDescription(),"1 of 8");
+    QCOMPARE(list->currentText(),"README");
+    list->setFocus();
+    QTest::keyClick(list,Qt::Key_Right);
+    QTRY_COMPARE_WITH_TIMEOUT(reader->toPlainText(),"A",waitMs);
+    QTest::keyClick(list,Qt::Key_Right);
+    QTRY_COMPARE_WITH_TIMEOUT(reader->toPlainText(),QStringLiteral("привет"),waitMs);
+    QTest::keyClick(list,Qt::Key_Left);
+    QTRY_COMPARE_WITH_TIMEOUT(reader->toPlainText(),"A",waitMs);
+    auto select = [&](QString name) {
+      auto* item = pane->files->findItems(name,Qt::MatchExactly).value(0);
+      QVERIFY(item && item->data(0,Qt::AccessibleDescriptionRole).toString().isEmpty());
+      pane->files->setCurrentItem(item);
+    };
+    select("empty.txt");
+    QTRY_COMPARE_WITH_TIMEOUT(reason->text(),"This file is empty.",waitMs);
+    QVERIFY(!open->isVisible());
+    for (const auto* name : {"binary.txt","broken.txt"}) {
+      select(name);
+      QTRY_VERIFY2_WITH_TIMEOUT(open->isVisible(),qPrintable(list->currentText()+" "+reason->text()),waitMs);
+      QVERIFY(reason->text().contains("encoding") && !reader->isVisible());
+    }
+    select("damaged.txt");
+    QTRY_VERIFY2_WITH_TIMEOUT(!reason->text().isEmpty(),qPrintable(list->currentText()),waitMs);
+    QVERIFY(!reader->isVisible() && !open->isVisible() && !reason->text().contains("encoding"));
+    select("large.txt");
+    QTRY_COMPARE_WITH_TIMEOUT(reason->text(),"Showing only the beginning of the file.",waitMs);
+    reader->setFocus();
+    QTest::keyClick(reader,Qt::Key_A,Qt::ControlModifier);
+    QTest::keyClick(reader,Qt::Key_C,Qt::ControlModifier);
+    const auto copied = QApplication::clipboard()->text();
+    QCOMPARE(copied.size(),1048575);
+    QVERIFY(copied == QString(1048575,'a'));
+    select("README");
+    QTRY_COMPARE_WITH_TIMEOUT(reader->toPlainText(),"First line",waitMs);
+    auto* jobs = win.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+  }
+
+  void viewerMarks() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT") + "/marks-XXXXXX");
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(dir.isValid() && !textFixture(options.initialLibrary,qEnvironmentVariable("AM_VIEWER_IMAGES")).isEmpty());
+    QString opened;
+    options.programHooks.system = [&](const QString& path) { opened = QFileInfo(path).fileName(); return true; };
+    const auto shots = qEnvironmentVariable("AM_TEXT_SHOTS");
+    if (qEnvironmentVariableIsSet("AM_LARGE_FONT")) {
+      auto font = QApplication::font();
+      font.setPointSize(15);
+      QApplication::setFont(font);
+    }
+    MainWindow win(options);
+    win.resize(1280,900);
+    win.show();
+    auto* c = win.findChild<Catalog*>();
+    auto* pane = c->inspector;
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
+    action(win,shots.contains("dark") ? "theme.dark" : "theme.light")->trigger();
+    chooseRow(c,c->model->row(0).title == "Workshop helmet" ? 0 : 1);
+    auto* dock = win.findChild<QDockWidget*>("preview");
+    auto* files = pane->files;
+    auto* reason = pane->preview->findChild<QLabel*>("previewReason");
+    auto* mode = pane->preview->findChild<QToolButton*>("modeText");
+    auto* image = pane->preview->findChild<QToolButton*>("mode2D");
+    auto* model = pane->preview->findChild<QToolButton*>("mode3D");
+    auto* open = pane->preview->findChild<QPushButton*>("previewOpen");
+    auto item = [&](QString name) { return files->findItems(name,Qt::MatchExactly).value(0); };
+    auto shot = [&](QWidget* host,QString name) {
+      if (shots.isEmpty()) return;
+      QApplication::processEvents();
+      qInfo() << name << host->devicePixelRatioF() << dock->width() << mode->parentWidget()->sizeHint();
+      QVERIFY(host->grab().save(shots+"/"+name+".png"));
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(image->isChecked(),qPrintable(pane->heading->text()+" "+reason->text()),waitMs);
+    QVERIFY(mode->isVisible() && !mode->accessibleName().isEmpty());
+    for (auto name : {"assembly.pdf","demo.mp4","helmet.lys"}) {
+      QVERIFY(item(name));
+      const auto hint = item(name)->data(0,Qt::AccessibleDescriptionRole).toString();
+      QCOMPARE(hint,"No built-in viewer. Double-click to open it in another application.");
+      QVERIFY(item(name)->toolTip(0).contains(hint));
+    }
+    QVERIFY(item("example.url")->toolTip(0).contains("safely"));
+    files->setCurrentItem(item("broken.jpg"));
+    QTRY_COMPARE_WITH_TIMEOUT(reason->text(),"Cannot decode the image",waitMs);
+    QVERIFY(image->isChecked() && !open->isVisible());
+    QVERIFY(item("broken.jpg")->data(0,Qt::AccessibleDescriptionRole).toString().isEmpty());
+    files->setCurrentItem(item("front.jpg"));
+    auto* reader = pane->preview->findChild<QPlainTextEdit*>("textReader");
+    QTest::mouseClick(mode,Qt::LeftButton);
+    QTRY_VERIFY2_WITH_TIMEOUT(reader->toPlainText().startsWith("Workshop helmet"),qPrintable(reason->text()),waitMs);
+    shot(&win,"text");
+    files->setCurrentItem(item("LICENSE.MD"));
+    auto check = [&](Inspector* current, QString name) {
+      auto* edit = current->preview->findChild<QPlainTextEdit*>("textReader");
+      auto* list = current->preview->findChild<QComboBox*>("texts");
+      const auto raw = QStringLiteral("# License\n<b>plain</b> [link](https://example.invalid/)");
+      QTRY_COMPARE_WITH_TIMEOUT(edit->toPlainText(),raw,waitMs);
+      QVERIFY(edit->isReadOnly() && !edit->accessibleName().isEmpty());
+      QCOMPARE(list->accessibleDescription(),"2 of 2");
+      edit->window()->activateWindow();
+      edit->setFocus();
+      QTRY_VERIFY2_WITH_TIMEOUT(edit->hasFocus(),qPrintable(name+" "+list->currentText()),waitMs);
+      QTest::keyClick(edit,Qt::Key_Left);
+      QTest::keyClick(edit,Qt::Key_Right,Qt::ShiftModifier);
+      QCOMPARE(edit->textCursor().selectedText(),"#");
+      QTest::keyClick(edit,Qt::Key_A,Qt::ControlModifier);
+      QTest::keyClick(edit,Qt::Key_C,Qt::ControlModifier);
+      QCOMPARE(QApplication::clipboard()->text(),raw);
+      QCOMPARE(list->currentText(),"LICENSE.MD");
+      QTest::keyClick(edit,Qt::Key_Right);
+      QTest::keyClick(edit,Qt::Key_Right);
+      QCOMPARE(list->currentText(),"LICENSE.MD");
+      shot(current == pane ? static_cast<QWidget*>(&win) : edit->window(),name);
+    };
+    check(pane,"markdown");
+    for (bool separate : {false,true}) {
+      pane->open(separate);
+      auto host = separate ? pane->separate : pane->viewer;
+      QVERIFY(host);
+      auto* current = host->findChild<Inspector*>();
+      check(current,separate ? "separate" : "full");
+      QTest::keyClick(current->preview->findChild<QPlainTextEdit*>("textReader"),Qt::Key_Escape);
+      QTRY_VERIFY2_WITH_TIMEOUT(!host,"Viewer did not close",waitMs);
+    }
+    win.resizeDocks({dock},{181},Qt::Horizontal);
+    auto* header = mode->parentWidget()->parentWidget();
+    QTRY_VERIFY2_WITH_TIMEOUT(mode->visibleRegion().boundingRect().width() >= mode->sizeHint().width(),
+                              qPrintable(QString("button %1, header %2").arg(mode->width()).arg(header->width())),waitMs);
+    shot(&win,"narrow");
+    files->setCurrentItem(item("assembly.pdf"));
+    QVERIFY(!mode->isChecked() && !model->isChecked() && !image->isChecked());
+    QVERIFY(!reader->isVisible() && open->isVisible());
+    shot(&win,"external");
+    QTest::mouseClick(mode,Qt::LeftButton);
+    QCOMPARE(files->currentItem(),item("LICENSE.MD"));
+    QSignalSpy loaded(pane,&Inspector::imageReady);
+    QTest::mouseClick(image,Qt::LeftButton);
+    QTRY_VERIFY2_WITH_TIMEOUT(!loaded.isEmpty() && loaded.last().at(0).toBool(),
+                              qPrintable(files->currentItem()->text(0)+" "+reason->text()),waitMs);
+    QCOMPARE(files->currentItem(),item("front.jpg"));
+    auto* cover = pane->preview->findChild<QPushButton*>("setCover");
+    QTRY_VERIFY2_WITH_TIMEOUT(cover->isVisible() && header->height() >= header->sizeHint().height() &&
+                              !cover->geometry().intersects(mode->parentWidget()->geometry()),
+                              qPrintable(QString("header %1x%2").arg(header->width()).arg(header->height())),waitMs);
+    shot(&win,"image");
+#ifdef AM_WITH_RENDER3D
+    QTest::mouseClick(model,Qt::LeftButton);
+    QCOMPARE(files->currentItem(),item("helmet.stl"));
+    QVERIFY(model->isChecked());
+    auto* panel = pane->preview->findChild<ModelPanel*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(panel->view->scene(),qPrintable(panel->findChild<QLabel*>("modelStatus")->text()),waitMs);
+    shot(&win,"model");
+#endif
+    if (shots.isEmpty()) {
+      files->setCurrentItem(item("assembly.pdf"));
+      QTRY_VERIFY2_WITH_TIMEOUT(open->isEnabled(),qPrintable(open->toolTip()),waitMs);
+      QTest::mouseClick(open,Qt::LeftButton);
+      QTRY_COMPARE_WITH_TIMEOUT(opened,"assembly.pdf",waitMs);
+      auto* video = item("demo.mp4");
+      files->scrollToItem(video);
+      QTRY_VERIFY2_WITH_TIMEOUT(files->viewport()->rect().contains(files->visualItemRect(video).center()),
+                                qPrintable(files->currentItem()->text(0)),waitMs);
+      const auto point = files->visualItemRect(video).center();
+      QTest::mouseClick(files->viewport(),Qt::LeftButton,{},point);
+      QTest::mouseDClick(files->viewport(),Qt::LeftButton,{},point);
+      QTRY_COMPARE_WITH_TIMEOUT(opened,"demo.mp4",waitMs);
+    }
+    auto* jobs = win.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+  }
+
+  void viewerTextLibraries() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT") + "/text-libs-XXXXXX");
+    QVERIFY(dir.isValid());
+    const auto first = dir.filePath("first"), other = dir.filePath("other");
+    auto options = startup(dir.path());
+    auto profile = readSettings(options.executableDir,options.configDir);
+    for (const auto& path : {first,other}) {
+      QVERIFY(!textFixture(path,qEnvironmentVariable("AM_VIEWER_IMAGES"),path == other).isEmpty());
+      am::library::OpenOptions flags;
+      flags.mode = am::library::Mode::read_only;
+      auto lib = am::library::Library::open(path.toStdU16String(),flags);
+      QVERIFY(lib && profile.libraries.connect(*lib));
+    }
+    QVERIFY(writeSettings(profile,File::libraries).isEmpty());
+    options.initialLibrary = first;
+    {
+      MainWindow w(options);
+      w.show();
+      auto* c = w.findChild<Catalog*>();
+      auto* pool = w.findChild<Connections*>();
+      auto* edit = c->inspector->preview->findChild<QPlainTextEdit*>("textReader");
+      QTRY_COMPARE_WITH_TIMEOUT(pool->available().refs.size(),2u,waitMs);
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
+      c->searchBar->scope->setCurrentIndex(1);
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),4,waitMs);
+      for (int i = 0; i < 4; ++i)
+        if (c->model->row(i).title == "Instructions" &&
+            c->model->row(i).library.toStdString() == profile.libraries.entries.back().library_id) chooseRow(c,i);
+      QTRY_COMPARE_WITH_TIMEOUT(edit->toPlainText(),"Other library",waitMs);
+      QVERIFY(c->foreignSelection());
+      c->searchBar->scope->setCurrentIndex(0);
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
+      auto* trash = action(w,"library.show_trash");
+      QTRY_VERIFY2_WITH_TIMEOUT(trash->isEnabled(),qPrintable(trash->toolTip()),waitMs);
+      trash->trigger();
+      QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),1,waitMs);
+      chooseRow(c,0);
+      QTRY_COMPARE_WITH_TIMEOUT(edit->toPlainText(),"In Trash",waitMs);
+      auto* jobs = w.findChild<JobCenter*>();
+      QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+    }
+    options.safe = true;
+    options.configDir = dir.filePath("safe");
+    MainWindow safe(options);
+    safe.show();
+    auto* c = safe.findChild<Catalog*>();
+    QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
+    chooseRow(c,c->model->row(0).title == "Workshop helmet" ? 0 : 1);
+    auto* pane = c->inspector;
+    QTRY_COMPARE_WITH_TIMEOUT(pane->files->topLevelItemCount(),9,waitMs);
+    pane->files->setCurrentItem(pane->files->findItems("README.txt",Qt::MatchExactly).value(0));
+    auto* edit = pane->preview->findChild<QPlainTextEdit*>("textReader");
+    QTRY_VERIFY2_WITH_TIMEOUT(edit->toPlainText().contains("Workshop helmet"),qPrintable(pane->heading->text()),waitMs);
+    auto* pdf = pane->files->findItems("assembly.pdf",Qt::MatchExactly).value(0);
+    pane->files->setCurrentItem(pdf);
+    QVERIFY(pdf && pdf->toolTip(0).contains("safe mode"));
+    auto* open = pane->preview->findChild<QPushButton*>("previewOpen");
+    QVERIFY(open->isVisible() && !open->isEnabled());
+    auto* jobs = safe.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+  }
+
   void imageNavigation() {
     const auto shots = qEnvironmentVariable("AM_LAYOUT_SHOTS");
     QTemporaryDir dir(shots + "/images-XXXXXX");
@@ -11332,10 +11603,12 @@ private slots:
       filter->setCurrentIndex(filter->findData(1));
       files->setCurrentItem(model);
       QCOMPARE(pictures->currentIndex(), -1);
-      QVERIFY(prev->isEnabled() && next->isEnabled());
-      next->click();
+      QVERIFY(!pictures->isVisible());
+      auto* back = pane->preview->findChild<QToolButton*>("mode2D");
+      QVERIFY(back->isVisible() && !back->isChecked());
+      QTest::mouseClick(back, Qt::LeftButton);
       QCOMPARE(filter->currentIndex(), 0);
-      selected(files->indexOfTopLevelItem(model));
+      selected(1);
       QSignalSpy loaded(pane, &Inspector::imageReady);
       emit pictures->activated(0);
       selected(0);

@@ -68,23 +68,7 @@ QHBoxLayout* row(QWidget* w) {
 
 ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   setObjectName("modelPanel");
-  modes = new QWidget(parent);
-  auto* tabs = row(modes);
-  tabs->setSpacing(0);
-  two = named(new rules::ToggleButton(modes), "mode2D", tr("Show images"));
-  three = named(new rules::ToggleButton(modes), "mode3D", tr("Show 3D models"));
-  two->setText(tr("2D"));
-  three->setText(tr("3D"));
-  for (auto* button : {two, three}) {
-    button->setCheckable(true);
-    button->setAutoExclusive(true);
-    button->setFocusPolicy(Qt::StrongFocus);
-    tabs->addWidget(button);
-  }
-
   showModel = named(new QPushButton(tr("Show 3D"), parent), "showModel", tr("Show the first 3D model"));
-  connect(two, &QToolButton::clicked, this, &ModelPanel::pictures);
-  connect(three, &QToolButton::clicked, this, [this] { step(0); });
   connect(showModel, &QPushButton::clicked, this, [this] { step(0); });
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0,0,0,0);
@@ -240,19 +224,12 @@ void ModelPanel::reset() {
   key = {};
   view->setScene({});
   models->clear();
-  lastImage = -1;
   showModel->hide();
-  modes->hide();
 }
 void ModelPanel::leave() {
   stop();
   hide();
   actions->hide();
-  two->setChecked(true);
-}
-void ModelPanel::sync(bool hasImage) {
-  modes->setVisible(models->count() && hasImage);
-  showModel->setVisible(models->count() && !hasImage && isHidden());
 }
 void ModelPanel::step(int delta) {
   const int index = models->currentIndex() + delta;
@@ -264,7 +241,6 @@ void ModelPanel::addModel(const QString& name, int index, const QString& file) {
   if (file == key.file) models->setCurrentIndex(models->count() - 1);
 }
 void ModelPanel::inherit(const ModelPanel& other) {
-  lastImage = other.lastImage;
   if (other.view->scene()) {
     key = other.key;
     orientation(other.code());
@@ -281,7 +257,6 @@ std::shared_ptr<model::Read> ModelPanel::select(int index, const model::Key& sel
   if ((at == 0 && previous->hasFocus()) || (at + 1 == count && next->hasFocus())) models->setFocus();
   previous->setEnabled(at > 0);
   next->setEnabled(at + 1 < count);
-  three->setChecked(true);
   showModel->hide();
   up->setEnabled(false);
   warning->hide();

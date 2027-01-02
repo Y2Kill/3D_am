@@ -1065,6 +1065,19 @@ struct Tour {
     auto* viewInspector = viewer->findChild<Inspector*>();
     QVERIFY(viewInspector);
     popup(viewInspector->preview, {}, "viewer", {"Open in New Window", "Close"});
+    auto* viewerFiles = viewInspector->files;
+    auto* reader = viewInspector->preview->findChild<QPlainTextEdit*>("textReader");
+    auto* textMode = viewInspector->preview->findChild<QToolButton*>("modeText");
+    QTRY_VERIFY2_WITH_TIMEOUT(textMode->isVisible(),qPrintable(viewInspector->heading->text()),90000);
+    QTest::mouseClick(textMode,Qt::LeftButton);
+    QTRY_VERIFY2_WITH_TIMEOUT(reader->toPlainText().startsWith("Oak chair"),
+                              qPrintable(viewInspector->heading->text()+" "+reader->toPlainText()),90000);
+    visit(viewer,"viewer","text");
+    auto* pdf = viewerFiles->findItems("assembly.pdf",Qt::MatchExactly).value(0);
+    QVERIFY(pdf);
+    viewerFiles->setCurrentItem(pdf);
+    QVERIFY(viewer->findChild<QPushButton*>("previewOpen")->isVisible());
+    visit(viewer,"viewer","external file");
     viewer->close();
     QTRY_VERIFY_WITH_TIMEOUT(!w.findChild<QWidget*>("viewer"), 30000);
     show("asset.new_window", "separateViewer", "separate");

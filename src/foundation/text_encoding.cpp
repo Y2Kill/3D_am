@@ -357,6 +357,61 @@ NameGuess guess_name_encoding(std::span<const std::uint8_t> raw) {
   return g;
 }
 
+std::optional<std::string> decode_preview(std::span<const std::uint8_t> bytes, bool partial) {
+  std::string out;
+  if (bytes.size() >= 2 && ((bytes[0] == 0xff && bytes[1] == 0xfe) ||
+                            (bytes[0] == 0xfe && bytes[1] == 0xff))) {
+    const bool le = bytes[0] == 0xff;
+    auto unit = [&](std::size_t i) -> char32_t {
+      return le ? bytes[i] + (bytes[i + 1] << 8) : (bytes[i] << 8) + bytes[i + 1];
+    };
+    if (bytes.size() % 2 && !partial) return {};
+    for (std::size_t i = 2; i + 1 < bytes.size(); i += 2) {
+      auto cp = unit(i);
+      if (cp >= 0xd800 && cp <= 0xdbff) {
+        i += 2;
+        if (i + 1 >= bytes.size()) {
+          if (partial) break;
+          return {};
+        }
+        const auto low = unit(i);
+        if (low < 0xdc00 || low > 0xdfff) return {};
+        cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+      } else if (cp >= 0xdc00 && cp <= 0xdfff) return {};
+      append_utf8(out, cp);
+    }
+  } else {
+    const bool bom = bytes.size() >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf;
+    if (bom) bytes = bytes.subspan(3);
+    auto utf8 = bytes;
+    if (partial && !bytes.empty()) {
+      auto i = bytes.size() - 1;
+      while (i && bytes.size() - i < 4 && (bytes[i] & 0xc0) == 0x80) --i;
+      const auto lead = bytes[i];
+      const std::size_t width = lead < 0xc2 || lead > 0xf4 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+      if (bytes.size() - i < width) utf8 = bytes.first(i);
+    }
+    if (!decode_strict(utf8, Codepage::utf8, out)) {
+      if (bom || guess_name_encoding(bytes).codepage != Codepage::cp1251 ||
+          !decode_strict(bytes, Codepage::cp1251, out)) return {};
+      // A lone high byte or a run of repeated bytes is not evidence of a word.
+      bool vowel = false, consonant = false;
+      for (std::size_t i = 0; i < out.size();) {
+        const auto cp = next_cp(out, i);
+        if (std::u32string_view(U"АЕЁИОУЫЭЮЯаеёиоуыэюя").find(cp) != std::u32string_view::npos) vowel = true;
+        else if (cp >= U'А' && cp <= U'я') consonant = true;
+      }
+      if (!vowel || !consonant) return {};
+    }
+  }
+  for (std::size_t i = 0; i < out.size();) {
+    const auto cp = next_cp(out, i);
+    // Older license texts separate pages with a form feed.
+    if ((cp < 32 && cp != '\t' && cp != '\r' && cp != '\n' && cp != '\f') || (cp >= 127 && cp <= 159)) return {};
+  }
+  return out;
+}
+
 std::string repair_cp437_mojibake(std::string_view utf8) {
   std::string bytes;
   if (!encode(utf8, Codepage::cp437, bytes)) return std::string(utf8);

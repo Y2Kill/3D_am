@@ -52,17 +52,14 @@ class ModelPanel final : public QWidget {
   void step(int);
   void inherit(const ModelPanel&);
   void addModel(const QString& name, int index, const QString& file);
-  void sync(bool hasImage);
   std::shared_ptr<model::Read> select(int index, const model::Key&, bool safe);
   void receive(const std::shared_ptr<model::Read>&, model::Scene, const QString& error);
   ModelView* view;
-  QWidget *modes, *actions;
+  QWidget* actions;
   QComboBox* models;
   QPushButton* showModel;
-  int lastImage = -1;
  signals:
   void choose(int);
-  void pictures();
   void firstFrame();
   void loadingChanged(bool loadingModel);
   void turn(QString code);
@@ -79,7 +76,7 @@ class ModelPanel final : public QWidget {
   QToolButton* up;
   QAction *saveOne, *saveAll, *blocked;
   QLabel* warning;
-  QToolButton *two, *three, *previous, *next;
+  QToolButton *previous, *next;
   QWidget* activity;
   QProgressBar* progress;
   QLabel *status, *dimensions;

@@ -18,7 +18,7 @@ Select a command with the **arrow keys**. Move to the shortcut field, press the 
 
 ## Asset viewer
 
-Press **Tab** to reach **Previous asset** or **Next asset**, then **Space** to activate it. **Left** and **Right** move between Assets with focus on the viewer or those buttons. With focus on the image or model list they move between files of that kind. **Esc** closes the [viewer](viewer.md).
+Press **Tab** to reach **Previous asset** or **Next asset**, then **Space** to activate it. **Left** and **Right** move between Assets with focus on the viewer or those buttons. With focus on the image, model or text file list they move between files of that kind. In the [text itself](preview.md#read-text), use the arrow keys to move the cursor and hold **Shift** to select. **Esc** closes the [viewer](viewer.md).
 
 ## 3D view
 

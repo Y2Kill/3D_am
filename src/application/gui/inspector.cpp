@@ -1,4 +1,8 @@
 #include "icons.hpp"
+#include "application_launch.hpp"
+#include <QPlainTextEdit>
+#include <QMimeData>
+#include <QFileInfo>
 #include "translations.hpp"
 #include "window_rules.hpp"
 #include <QActionGroup>
@@ -75,10 +79,11 @@ QString visibleName(const QString& raw) {
   }
   return result;
 }
-QString pathTip(const J& file) {
+QString pathTip(const J& file, const QString& viewer = {}) {
   auto paths = visibleName(get(file, "original_path")).toHtmlEscaped();
   for (const auto& other : field(file, "other_paths"))
     paths += "<br>" + visibleName(str(other)).toHtmlEscaped();
+  if (!viewer.isEmpty()) paths += "<br>" + viewer.toHtmlEscaped();
   return "<qt><span style='white-space: pre-wrap'>" + paths + "</span></qt>";
 }
 QLabel* plain(QString value = {}) {
@@ -422,19 +427,81 @@ void Inspector::cancel() {
   neighbors.request_stop();
 }
 namespace {
+constexpr int externalRole = Qt::UserRole + 3;
+
+// Read-only Qt editors normally scroll with arrows. Keep the selection cursor
+// local, even at the ends where a key could otherwise reach the asset viewer.
+class TextReader final : public QPlainTextEdit {
+  QList<qsizetype> wraps;
+ public:
+  void display(QString text) {
+    // Qt lays out a paragraph as one unit. Bound the work per paragraph
+    // even for a megabyte of unbroken text. Only the display gets breaks.
+    constexpr int blockSize = 4096;  // Hypothesis in UTF-16 code units.
+    wraps.clear();
+    text.replace("\r\n","\n").replace('\r','\n').replace('\f','\n');
+    QString displayText;
+    displayText.reserve(text.size());
+    int length = 0;
+    for (auto ch : text) {
+      if (ch == '\n') length = 0;
+      else {
+        if (length >= blockSize && !ch.isLowSurrogate()) {
+          wraps.append(displayText.size());
+          displayText += '\n';
+          length = 0;
+        }
+        ++length;
+      }
+      displayText += ch;
+    }
+    setPlainText(displayText);
+  }
+
+ protected:
+  QMimeData* createMimeDataFromSelection() const override {
+    if (wraps.isEmpty()) return QPlainTextEdit::createMimeDataFromSelection();
+    const auto cursor = textCursor();
+    auto text = cursor.selectedText();
+    text.replace(QChar::ParagraphSeparator,'\n');
+    for (auto it = wraps.crbegin(); it != wraps.crend(); ++it)
+      if (*it >= cursor.selectionStart() && *it < cursor.selectionEnd())
+        text.remove(*it - cursor.selectionStart(),1);
+    auto* mime = new QMimeData;
+    mime->setText(text);
+    return mime;
+  }
+
+  void keyPressEvent(QKeyEvent* key) override {
+    QTextCursor::MoveOperation move;
+    switch (key->key()) {
+    case Qt::Key_Left: move = key->modifiers() & Qt::ControlModifier ? QTextCursor::WordLeft : QTextCursor::Left; break;
+    case Qt::Key_Right: move = key->modifiers() & Qt::ControlModifier ? QTextCursor::WordRight : QTextCursor::Right; break;
+    case Qt::Key_Up: move = QTextCursor::Up; break;
+    case Qt::Key_Down: move = QTextCursor::Down; break;
+    default: return QPlainTextEdit::keyPressEvent(key);
+    }
+    moveCursor(move, key->modifiers() & Qt::ShiftModifier ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
+    key->accept();
+  }
+};
+
 // Keep DisplayRole unchanged for copying, sorting and file selection.
 class FileNameDelegate final : public QStyledItemDelegate {
  public:
   using QStyledItemDelegate::QStyledItemDelegate;
   void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
-    if (!index.data(Qt::UserRole+2).toBool()) return QStyledItemDelegate::paint(painter,option,index);
+    const bool marked = index.data(Qt::UserRole+2).toBool();
+    const bool external = index.data(externalRole).toBool();
+    if (!marked && !external) return QStyledItemDelegate::paint(painter,option,index);
     auto opt = option;
     initStyleOption(&opt,index);
     const auto cover = Inspector::tr("Cover");
-    const auto width = opt.fontMetrics.horizontalAdvance(cover) + 10;
+    const int width = marked ? opt.fontMetrics.horizontalAdvance(cover) + 10 : 0;
+    const int symbol = external ? icons::side + 4 : 0;
     // The same text margin as in rows drawn by the style.
     const int margin = opt.widget->style()->pixelMetric(QStyle::PM_FocusFrameHMargin,&opt,opt.widget) + 1;
-    const auto available = opt.rect.width() - width - margin - 8;
+    const auto available = opt.rect.width() - width - symbol - margin - 8;
     const auto name = opt.fontMetrics.elidedText(opt.text,Qt::ElideMiddle,available);
     opt.text.clear();
     opt.widget->style()->drawControl(QStyle::CE_ItemViewItem,&opt,painter,opt.widget);
@@ -442,9 +509,17 @@ class FileNameDelegate final : public QStyledItemDelegate {
     painter->setClipRect(opt.rect,Qt::IntersectClip);
     painter->setFont(opt.font);
     painter->setPen(opt.state & QStyle::State_Selected ? opt.palette.highlightedText().color()
-                                                     : opt.palette.text().color());
+                                                     : external ? opt.palette.placeholderText().color()
+                                                                : opt.palette.text().color());
     painter->drawText(opt.rect.adjusted(margin,0,0,0),Qt::AlignLeft|Qt::AlignVCenter|Qt::TextSingleLine,name);
-    QRect badge(opt.rect.left()+margin+4+opt.fontMetrics.horizontalAdvance(name),opt.rect.top()+1,width,opt.rect.height()-2);
+    const int x = opt.rect.left()+margin+4+opt.fontMetrics.horizontalAdvance(name);
+    if (external)
+      icons::get(icons::Name::ExternalLink).paint(painter, QRect(x,opt.rect.top(),icons::side,opt.rect.height()));
+    if (!marked) {
+      painter->restore();
+      return;
+    }
+    QRect badge(x+symbol,opt.rect.top()+1,width,opt.rect.height()-2);
     painter->drawRoundedRect(badge.adjusted(0,0,-1,-1),3,3);
     painter->drawText(badge,Qt::AlignCenter,cover);
     painter->restore();
@@ -569,11 +644,38 @@ void Inspector::setup(QWidget* parent) {
   if (!owner) canvas->opened = [this] { open(false); };
   canvas->setProperty("empty", true);
   layout->addWidget(canvas, 1);
+  textView = new TextReader;
+  textView->setObjectName("textReader");
+  textView->setAccessibleName(tr("File text"));
+  textView->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  textView->setReadOnly(true);
+  textView->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+  textView->setTabChangesFocus(true);
+  textView->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+  textView->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+  layout->addWidget(textView,1);
+  textView->hide();
+  reasonPanel = new QWidget;
+  auto* reason = new QVBoxLayout(reasonPanel);
+  reason->setContentsMargins(0,0,0,0);
+  reason->setSpacing(8);
+  reason->addStretch();
   note = plain();
   note->setAlignment(Qt::AlignCenter);
   note->setObjectName("previewReason");
-  layout->addWidget(note);
-  note->hide();
+  reason->addWidget(note);
+  openFile = new QPushButton(tr("Open"));
+  openFile->setObjectName("previewOpen");
+  reason->addWidget(openFile,0,Qt::AlignHCenter);
+  openFile->setAutoDefault(false);
+  connect(openFile,&QPushButton::clicked,this,[this] {
+    if (!file.isEmpty()) window->workingCopies->open(this,file);
+  });
+  reason->addStretch();
+  reasonPanel->setAutoFillBackground(true);
+  reasonPanel->setBackgroundRole(QPalette::Base);
+  layout->addWidget(reasonPanel);
+  reasonPanel->hide();
   preview->setFocusPolicy(Qt::StrongFocus);
   preview->setAccessibleName(tr("Preview"));
   imageControls = new QWidget(preview);
@@ -583,20 +685,62 @@ void Inspector::setup(QWidget* parent) {
   top->setObjectName("previewHeader");
   layout->insertWidget(0,top);
   layout->setSpacing(2);
-  const auto arrow = [&](Qt::ArrowType type, const QString& name, int delta) {
-    auto* button = new QToolButton(imageControls);
+  modes = new QWidget;
+  modes->setObjectName("previewModes");
+  auto* tabs = new QHBoxLayout(modes);
+  tabs->setContentsMargins(0,0,0,0);
+  tabs->setSpacing(0);
+  const auto mode = [&](QString id, QString title, QString label) {
+    auto* b = new rules::ToggleButton(modes);
+    b->setObjectName(id);
+    b->setText(title);
+    b->setCheckable(true);
+    b->setFocusPolicy(Qt::StrongFocus);
+    b->setAccessibleName(label);
+    b->setToolTip(label);
+    tabs->addWidget(b);
+    return b;
+  };
+  two = mode("mode2D",tr("2D"),tr("Show images"));
+  three = mode("mode3D",tr("3D"),tr("Show 3D models"));
+  textMode = mode("modeText",tr("Text"),tr("Show text files"));
+  top->row->addWidget(modes,0,Qt::AlignLeft);
+  modes->hide();
+  connect(two,&QToolButton::clicked,this,[this] {
+    if (activeMode == Mode::picture) return two->setChecked(true);
+    if (pictures->count()) selectPreview(lastImage >= 0 ? lastImage : pictures->itemData(0).toInt());
+  });
+  connect(textMode,&QToolButton::clicked,this,[this] {
+    if (activeMode == Mode::text) return textMode->setChecked(true);
+    if (texts->count()) selectPreview(lastText >= 0 ? lastText : texts->itemData(0).toInt());
+  });
+  textControls = new QWidget(preview);
+  textControls->setObjectName("textControls");
+  const auto arrow = [&](QWidget* controls, Qt::ArrowType type, const QString& name, int delta) {
+    auto* button = new QToolButton(controls);
     button->setArrowType(type);
     button->setToolTip(name);
     button->setAccessibleName(name);
     button->setFocusPolicy(Qt::StrongFocus);
-    connect(button, &QToolButton::clicked, this, [this, delta] { stepPicture(delta); });
+    connect(button, &QToolButton::clicked, this, [this, delta] {
+      if (activeMode == Mode::text) stepText(delta);
+      else stepPicture(delta);
+    });
     return button;
   };
-  previousImage = arrow(Qt::LeftArrow, tr("Previous image"), -1);
-  nextImage = arrow(Qt::RightArrow, tr("Next image"), 1);
+  previousImage = arrow(imageControls,Qt::LeftArrow, tr("Previous image"), -1);
+  nextImage = arrow(imageControls,Qt::RightArrow, tr("Next image"), 1);
   pictures = previewSelector(imageControls, previousImage, nextImage);
   pictures->setAccessibleName(tr("Images"));
   pictures->setObjectName("pictures");
+  previousText = arrow(textControls,Qt::LeftArrow,tr("Previous text file"),-1);
+  nextText = arrow(textControls,Qt::RightArrow,tr("Next text file"),1);
+  texts = previewSelector(textControls,previousText,nextText);
+  texts->setObjectName("texts");
+  texts->setAccessibleName(tr("Text files"));
+  connect(texts,&QComboBox::activated,this,[this](int n) { selectPreview(texts->itemData(n).toInt()); });
+  textControls->hide();
+  layout->addWidget(textControls);
   coverButton = new QPushButton(tr("Set as Cover"));
   coverButton->setObjectName("setCover");
   coverButton->setToolTip(window->options.safe ? tr("Safe mode: library changes are disabled.") :
@@ -629,12 +773,11 @@ void Inspector::setup(QWidget* parent) {
           [list = catalog->model, panel = modelPanel](bool active) { list->prioritizeView(panel, active); });
   connect(modelPanel, &QObject::destroyed, catalog->model,
           [list = catalog->model](QObject* panel) { list->prioritizeView(panel, false); });
-  top->row->insertWidget(0,modelPanel->modes,0,Qt::AlignLeft);
+  connect(three,&QToolButton::clicked,this,[this] { modelPanel->step(0); });
   top->row->addWidget(modelPanel->actions,1,Qt::AlignRight);
-  auto* mode = modelPanel->modes->findChild<QToolButton*>("mode3D");
   auto* up = modelPanel->actions->findChild<QToolButton*>("modelUp");
   auto* fit = modelPanel->actions->findChild<QToolButton*>("fitModel");
-  QWidget::setTabOrder({preview,modelPanel->modes->findChild<QToolButton*>("mode2D"),mode,coverButton,
+  QWidget::setTabOrder({preview,two,three,textMode,coverButton,
                         up,fit,modelPanel->view,previousImage,nextImage,pictures,
                         modelPanel->findChild<QToolButton*>("previousModel"),
                         modelPanel->findChild<QToolButton*>("nextModel"),modelPanel->models});
@@ -648,16 +791,13 @@ void Inspector::setup(QWidget* parent) {
     if (key == modelPanel->selection().identity()) syncAxis(true);
   });
   connect(modelPanel, &ModelPanel::saveAxis, this, [this](bool all) { window->fileActions->saveAxis(this,all); });
-  connect(modelPanel, &ModelPanel::pictures, this, [this] {
-    if (modelPanel->lastImage >= 0) selectPreview(modelPanel->lastImage);
-    else if (pictures->count()) selectPreview(pictures->itemData(0).toInt());
-  });
   connect(modelPanel, &ModelPanel::firstFrame, this, &Inspector::frameReady);
   if (!owner) connect(modelPanel->view, &ModelView::opened, this, [this] { open(false); });
   connect(modelPanel->view, &ModelView::menuRequested, this, [this](QPoint point) {
     menu(modelPanel->view, point, false);
   });
 #endif
+  QWidget::setTabOrder({textMode,textView,openFile,previousText,nextText,texts});
   if (!owner) {
     preview->installEventFilter(this);
     for (auto* child : preview->findChildren<QWidget*>()) child->installEventFilter(this);
@@ -737,13 +877,8 @@ void Inspector::setup(QWidget* parent) {
   connect(files,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem* item) {
     const int i = fileIndex(item);
     if (i < 0) return;
-    const auto& f = data.at("files")[i];
-#ifdef AM_WITH_RENDER3D
-    if (modelPanel->models->findData(i) >= 0) return;
-#endif
-    auto id = get(f,"id");
-    if (get(f,"kind") == "model" || externalFiles.contains(id)) window->workingCopies->open(this,id);
-    else if (id == checkingImage) requestedOpen = id;
+    if (viewers.at(i).primary == Mode::none)
+      window->workingCopies->open(this,get(data.at("files")[i],"id"));
   });
   connect(window->workingCopies,&WorkingCopies::refreshed,this,[this] { window->workingCopies->showStatus(this); });
   connect(this,&Inspector::filesReady,this,[this] { window->workingCopies->showStatus(this); });
@@ -1040,11 +1175,7 @@ void Inspector::syncCover() {
     }
   }
   coverButton->setVisible(!imageControls->isHidden());
-  bool showHeader = !imageControls->isHidden();
-#ifdef AM_WITH_RENDER3D
-  showHeader |= !modelPanel->isHidden() || !modelPanel->modes->isHidden();
-#endif
-  previewHeader->setVisible(showHeader);
+  previewHeader->setVisible(!imageControls->isHidden() || !modes->isHidden() || activeMode == Mode::model);
   const bool enabled = canCover(file);
   refreshFiles();
   const auto hint = coverHint();
@@ -1574,7 +1705,7 @@ void Inspector::clearSelection() {
   canvas->setProperty("empty", true);
   clearFields();
   copyBanner->hide();
-  externalFiles.clear();
+  resetPreview();
   files->clear();
   emptyPreview->hide();
   emptyFiles->hide();
@@ -1585,7 +1716,7 @@ void Inspector::clearSelection() {
   imageControls->hide();
   previewHeader->hide();
   note->clear();
-  note->hide();
+  reasonPanel->hide();
   canvas->image = {};
   canvas->painted = {};
   canvas->update();
@@ -1614,8 +1745,7 @@ void Inspector::select() {
   if (n > 1) {
     mixedIds = std::move(ids);
     heading->setText(tr("%1 assets selected").arg(QLocale().toString(n)));
-    note->setText(heading->text());
-    note->show();
+    showReason(heading->text(),false);
     reads = std::stop_source{};
     QTimer::singleShot(0, this, [this, token = reads.get_token()] {
       if (token.stop_requested()) return;
@@ -1627,8 +1757,7 @@ void Inspector::select() {
 }
 void Inspector::detailsError(QString error) {
   window->recordMessage(error, am::log::Level::error);
-  note->setText(error);
-  note->show();
+  showReason(error,false);
   if (fields) fields->addWidget(plain(error));
 }
 void Inspector::load(int i, QString selected, Inspector* source) {
@@ -1644,7 +1773,7 @@ void Inspector::load(int i, QString selected, Inspector* source) {
   neighbors = std::stop_source{};
   row = i;
   canvas->setProperty("empty", false);
-  automaticCover.clear();
+  automaticCover = source ? source->automaticCover : QString();
   resolvingCover = false;
   file = selected;
   emptyPreview->hide();
@@ -1657,7 +1786,11 @@ void Inspector::load(int i, QString selected, Inspector* source) {
   if (!canvas->image.isNull()) canvas->painted = [this] { emit frameReady(); };
   canvas->update();
   copyBanner->hide();
-  externalFiles.clear();
+  resetPreview();
+  if (source) {
+    lastImage = source->lastImage;
+    lastText = source->lastText;
+  }
   files->clear();
   files->setProperty("markedCover",QString());
   if (data.empty() || get(data,"library_id") != catalog->model->row(i).library ||
@@ -1679,7 +1812,7 @@ void Inspector::load(int i, QString selected, Inspector* source) {
     clearFields();
   }
   note->clear();
-  note->hide();
+  reasonPanel->hide();
   setHeading(a.title);
   if (owner) updateNavigation();
   if (fields && !same) {
@@ -1734,6 +1867,85 @@ QTreeWidgetItem* Inspector::fileItem(int index) const {
   }
   return nullptr;
 }
+Inspector::Viewers Inspector::viewersFor(const Json& f) {
+  // Catalog types take precedence over a misleading extension. Some old
+  // manifests have neither a registered type nor a recognizable storage name.
+  auto type = get(f,"display_type");
+  if (type.isEmpty()) {
+    const auto name = get(f,"original_name");
+    if (name.compare("README",Qt::CaseInsensitive) == 0 || name.compare("LICENSE",Qt::CaseInsensitive) == 0 ||
+        name.compare("COPYING",Qt::CaseInsensitive) == 0) return {Mode::text,{Mode::text}};
+    type = QFileInfo(name).suffix().toLower();
+  }
+  static const QHash<QString,Viewers> table = [] {
+    QHash<QString,Viewers> result;
+    for (const auto* suffix : {"png","jpeg","jpg","jpe","bmp","gif","webp","tga"}) {
+      result.insert(suffix,{Mode::picture,{Mode::picture}});
+      result.insert(QStringLiteral("image.") + suffix,{Mode::picture,{Mode::picture}});
+    }
+    for (const auto* suffix : {"txt","md","doc.txt","doc.md"})
+      result.insert(suffix,{Mode::text,{Mode::text}});
+    return result;
+  }();
+  // A specific row may offer additional views for a supported model type.
+  if (const auto it = table.constFind(type); it != table.cend()) return it.value();
+#ifdef AM_WITH_RENDER3D
+  if (Session::supports_model(type.toStdString())) return {Mode::model,{Mode::model}};
+#endif
+  return {Mode::none,{}};
+}
+
+void Inspector::markViewer(int i, QTreeWidgetItem* item) {
+  const auto& f = data.at("files")[i];
+  const bool external = viewers.at(i).primary == Mode::none;
+  QString hint;
+  if (external) {
+    hint = window->options.safe ? tr("No built-in viewer. Opening files is disabled in safe mode.") :
+           programs::blocked(get(f,"original_name")) ? tr("No built-in viewer. This file type cannot be opened safely. Use Export instead.") :
+           tr("No built-in viewer. Double-click to open it in another application.");
+  }
+  item->setData(0,externalRole,external);
+  item->setData(0,Qt::AccessibleDescriptionRole,hint);
+  item->setToolTip(0,pathTip(f,hint));
+}
+
+void Inspector::registerCover(const QString& id) {
+  automaticCover = id;
+  const int i = fileIndexById(id);
+  if (i < 0 || viewers.at(i).primary != Mode::none || !get(data.at("files")[i],"display_type").isEmpty()) return;
+  // A legacy untyped image can be identified by the catalog's cover lookup.
+  viewers[i] = {Mode::picture,{Mode::picture}};
+  auto* item = fileItem(i);
+  markViewer(i,item);
+  pictures->insertItem(picturePosition(i),item->text(0),i);
+  if (file == id) showFile(i);
+  else syncPictures();
+}
+
+void Inspector::resetPreview() {
+  viewers.clear();
+  lastImage = lastText = -1;
+  activeMode = Mode::none;
+  textView->hide();
+  textView->clear();
+  texts->clear();
+  textControls->hide();
+  modes->hide();
+  reasonPanel->hide();
+}
+
+void Inspector::showReason(QString message, bool offerOpen) {
+  note->setText(message);
+  openFile->setVisible(offerOpen);
+  openFile->setEnabled(!window->options.safe);
+  const auto index = fileIndexById(file);
+  const bool denied = offerOpen && index >= 0 && programs::blocked(get(data.at("files")[index],"original_name"));
+  openFile->setToolTip(window->options.safe ? tr("Opening files is disabled in safe mode.") :
+                       denied ? tr("This file type cannot be opened safely. Use Export instead.") :
+                                tr("Open in another application"));
+  reasonPanel->show();
+}
+
 void Inspector::populate(Json doc) {
   doc["library_id"] = catalog->model->row(row).library.toStdString();
 #ifdef AM_WITH_RENDER3D
@@ -1753,6 +1965,7 @@ void Inspector::populate(Json doc) {
   data = std::move(doc);
   const int selectedKind = filter->currentData().toInt();
   int counts[4]{};
+  bool legacy = false;
   if (!owner && files->sortColumn()==1) files->sortByColumn(-1,Qt::AscendingOrder);
 #ifdef AM_WITH_RENDER3D
   auto preferred = am::geometry::ModelFormat::unsupported;
@@ -1768,14 +1981,20 @@ void Inspector::populate(Json doc) {
     item->setData(0, Qt::UserRole + 1, get(f, "id"));
     item->setData(2, Qt::UserRole, bytes);
     item->setToolTip(2, tr("%1 bytes").arg(QLocale().toString(bytes)));
-    item->setToolTip(0, pathTip(f));
+    viewers.append(viewersFor(f));
+    if (!automaticCover.isEmpty() && automaticCover == get(f,"id") && get(f,"display_type").isEmpty() &&
+        viewers.last().primary == Mode::none) viewers.last() = {Mode::picture,{Mode::picture}};
+    markViewer(i,item);
+    legacy |= viewers.last().primary == Mode::none && get(f,"display_type").isEmpty();
     const int group = kind == "model" ? 1 : kind == "image" ? 2 : 3;
     ++counts[group];
     item->setData(0, Qt::UserRole, group);
-    if (kind == "image") pictures->addItem(name, i);
+    const auto& choices = viewers.last().modes;
+    if (choices.contains(Mode::picture)) pictures->addItem(name,i);
+    if (choices.contains(Mode::text)) texts->addItem(name,i);
 #ifdef AM_WITH_RENDER3D
     const auto format = am::geometry::model_format(f.at("display_type").get_ref<const std::string&>());
-    if (format != am::geometry::ModelFormat::unsupported) {
+    if (choices.contains(Mode::model)) {
       // Keep navigation in manifest order. Choose the first file of the
       // preferred format only when the viewer has no previous selection.
       const auto id = get(f, "id");
@@ -1803,7 +2022,8 @@ void Inspector::populate(Json doc) {
   }
   if (selectedKind && counts[selectedKind]) filter->setCurrentIndex(filter->findData(selectedKind));
   if (!file.isEmpty() && fileIndexById(file) < 0) file.clear();
-  resolvingCover = i && get(data, "primary_preview").isEmpty();
+  resolvingCover = i && automaticCover.isEmpty() && get(data,"primary_preview").isEmpty() &&
+                   (pictures->count() || legacy);
   syncPictures();
   emit filesReady();
   refreshDraft();
@@ -1816,16 +2036,32 @@ void Inspector::populate(Json doc) {
     canvas->hide();
     emptyPreview->show();
     emptyFiles->show();
-  } else if (file.isEmpty())
-    showImage(primary);
-  else
-    for (int j = 0; j < i; ++j)
-      if (get(data.at("files")[j], "id") == file) {
-        files->setCurrentItem(fileItem(j));
-        break;
-      }
+  } else if (!file.isEmpty()) {
+    files->setCurrentItem(fileItem(fileIndexById(file)));
+  } else if (const int chosen = fileIndexById(primary); chosen >= 0) {
+    files->setCurrentItem(fileItem(chosen));
+  } else if (resolvingCover) {
+    showImage({});
+  } else initialPreview();
   if (owner) prefetch();
 }
+
+void Inspector::initialPreview() {
+  if (pictures->count()) {
+    selectPreview(pictures->itemData(0).toInt());
+    return;
+  }
+#ifdef AM_WITH_RENDER3D
+  if (modelPanel->models->count()) {
+    showReason(texts->count() ? tr("Choose 3D or Text to preview a file.") : tr("No image"),false);
+    canvas->painted = [this] { emit frameReady(); };
+    canvas->update();
+    return;
+  }
+#endif
+  if (!viewers.isEmpty()) selectPreview(texts->count() ? texts->itemData(0).toInt() : 0);
+}
+
 int Inspector::picturePosition(int fileIndex) const {
   int pos = 0;
   while (pos < pictures->count() && pictures->itemData(pos).toInt() < fileIndex) ++pos;
@@ -1839,10 +2075,8 @@ void Inspector::syncPictures() {
   pictures->setToolTip(plainTip(pictures->currentText()));
   pictures->setAccessibleDescription(pictures->currentIndex() < 0 ? QString() :
       tr("%1 of %2").arg(pictures->currentIndex()+1).arg(count));
-  imageControls->setVisible(count > 0);
-#ifdef AM_WITH_RENDER3D
+  imageControls->setVisible(activeMode == Mode::picture && count > 0);
   syncModes();
-#endif
   const bool previous = count && pictures->itemData(0).toInt() < current;
   const bool next = count && pictures->itemData(count - 1).toInt() > current;
   if ((!previous && previousImage->hasFocus()) || (!next && nextImage->hasFocus()))
@@ -1862,14 +2096,24 @@ void Inspector::stepPicture(int delta) {
   files->setCurrentItem(fileItem(pictures->itemData(index).toInt()));
 }
 
-#ifdef AM_WITH_RENDER3D
 void Inspector::syncModes() {
-  bool hasImage = modelPanel->lastImage >= 0;
-  for (int n = 0; !hasImage && n < pictures->count(); ++n) {
-    const auto type = get(data.at("files")[pictures->itemData(n).toInt()], "display_type");
-    hasImage = type != "tiff" && type != "image.tiff" && type != "image.psd";
-  }
-  modelPanel->sync(hasImage);
+  const bool imagesAvailable = pictures->count() > 0;
+  const bool textsAvailable = texts->count() > 0;
+#ifdef AM_WITH_RENDER3D
+  const bool modelsAvailable = modelPanel->models->count() > 0;
+  modelPanel->showModel->setVisible(modelsAvailable && !imagesAvailable && !textsAvailable && file.isEmpty());
+#else
+  constexpr bool modelsAvailable = false;
+#endif
+  two->setVisible(imagesAvailable);
+  three->setVisible(modelsAvailable);
+  textMode->setVisible(textsAvailable);
+  two->setChecked(activeMode == Mode::picture);
+  three->setChecked(activeMode == Mode::model);
+  textMode->setChecked(activeMode == Mode::text);
+  const bool external = activeMode == Mode::none && !file.isEmpty();
+  modes->setVisible(textsAvailable || (imagesAvailable && modelsAvailable) ||
+                    (external && (imagesAvailable || modelsAvailable)));
 }
 void Inspector::selectPreview(int i) {
   filter->setCurrentIndex(0);
@@ -1877,6 +2121,7 @@ void Inspector::selectPreview(int i) {
   if (files->currentItem() == item) showFile(i);
   else files->setCurrentItem(item);
 }
+#ifdef AM_WITH_RENDER3D
 void Inspector::syncAxis(bool reset) {
   if (data.empty() || modelPanel->isHidden()) return;
   const auto& key = modelPanel->selection();
@@ -1894,12 +2139,13 @@ void Inspector::showModel(int index) {
   const auto& f = data.at("files")[index];
   model::Key key{a.library, a.id, file, get(f, "sha256")};
   if (modelPanel->view->hasFocus()) preview->setFocus();
-  note->hide();
+  reasonPanel->hide();
   canvas->hide();
   imageControls->hide();
   previewHeader->hide();
   const auto request = modelPanel->select(index, key, window->options.safe);
   syncAxis();
+  syncModes();
   syncCover();
   if (!request) return;
   const auto token = request->cancel.get_token();
@@ -1935,7 +2181,7 @@ void Inspector::resolveCover() {
       [this](app::Thumbnail image, const QString& error) {
         coverPending = false;
         resolvingCover = !error.isEmpty();
-        if (!resolvingCover && image.reason.empty()) automaticCover = QString::fromStdString(image.file_id);
+        if (!resolvingCover && image.reason.empty()) registerCover(QString::fromStdString(image.file_id));
         syncCover();
       });
 }
@@ -1959,7 +2205,7 @@ void Inspector::filesChanged(const QString& library, const QString& asset, const
 }
 
 void Inspector::showFile(int i) {
-  if (i < 0) return;
+  if (i < 0 || i >= viewers.size()) return;
   resolveCover();
   images.request_stop();
   const auto& f = data.at("files")[i];
@@ -1968,29 +2214,72 @@ void Inspector::showFile(int i) {
     canvas->painted = {};
     canvas->update();
   }
-  file = get(f, "id");
+  file = get(f,"id");
+  activeMode = viewers.at(i).primary;
+  if (activeMode != Mode::text) textView->hide();
+  textView->clear();
+  textControls->setVisible(activeMode == Mode::text);
+  reasonPanel->hide();
+  note->clear();
 #ifdef AM_WITH_RENDER3D
-  if (modelPanel->models->findData(i) >= 0) {
+  if (activeMode == Mode::model) {
     showModel(i);
     return;
   }
   modelPanel->leave();
-  canvas->show();
 #endif
+  canvas->setVisible(activeMode == Mode::picture);
   syncPictures();
-  if (get(f, "kind") == "model") {
-    canvas->image = {};
-    canvas->painted = [this] { emit frameReady(); };
-    canvas->update();
-    note->setText(tr("No built-in viewer for this file type."));
-    note->show();
-    return;
+  if (activeMode == Mode::text) {
+    showText(i);
+  } else if (activeMode == Mode::picture) {
+    lastImage = i;
+    showImage(file);
+  } else {
+    showReason(tr("No built-in viewer for this file type."),true);
+    emit frameReady();
   }
-  showImage(file);
 }
+
+void Inspector::stepText(int delta) {
+  const int index = texts->currentIndex() + delta;
+  if (index >= 0 && index < texts->count()) selectPreview(texts->itemData(index).toInt());
+}
+
+void Inspector::showText(int i) {
+  lastText = i;
+  const int index = texts->findData(i);
+  texts->setCurrentIndex(index);
+  texts->setToolTip(plainTip(texts->currentText()));
+  texts->setAccessibleDescription(tr("%1 of %2").arg(index+1).arg(texts->count()));
+  if ((!index && previousText->hasFocus()) || (index+1 == texts->count() && nextText->hasFocus()))
+    texts->setFocus();
+  previousText->setEnabled(index > 0);
+  nextText->setEnabled(index+1 < texts->count());
+  textView->show();
+  images = std::stop_source{};
+  const auto token = images.get_token();
+  const auto& a = catalog->model->row(row);
+  background(this,a.root.isEmpty() ? catalog->root : a.root,a.library,true,token,
+    [ref = am::repository::AssetRef{a.library.toStdString(),a.id.toStdString()},
+     id = file.toStdString(), manifest = get(data,"manifest_sha256").toStdString(),token](Session& session) {
+      return take(session.text_file(ref,id,manifest,token));
+    },
+    [this](app::TextPreview result, QString error) {
+      if (!error.isEmpty() || !result.utf8 || result.utf8->empty()) {
+        textView->hide();
+        if (!error.isEmpty()) showReason(error,false);
+        else if (!result.utf8) showReason(tr("Cannot read this file as text. Its encoding is unknown or it contains binary data."),true);
+        else showReason(tr("This file is empty."),false);
+      } else {
+        static_cast<TextReader*>(textView)->display(QString::fromStdString(*result.utf8));
+        if (result.partial) showReason(tr("Showing only the beginning of the file."),false);
+      }
+      emit frameReady();
+    });
+}
+
 void Inspector::showImage(QString chosen) {
-  checkingImage = chosen;
-  requestedOpen.clear();
   images.request_stop();
   images = std::stop_source{};
   auto token = images.get_token();
@@ -2000,7 +2289,7 @@ void Inspector::showImage(QString chosen) {
     canvas->update();
   }
   note->clear();
-  note->hide();
+  reasonPanel->hide();
   auto id = catalog->model->row(row).id.toStdString();
   background(
       this, catalog->model->row(row).root.isEmpty() ? catalog->root : catalog->model->row(row).root,
@@ -2009,24 +2298,23 @@ void Inspector::showImage(QString chosen) {
         return take(chosen.isEmpty() ? s.thumbnail(id, 512, token) : s.file_thumbnail(id, chosen.toStdString(), token));
       },
       [this, id, token, chosen](app::Thumbnail result, QString error) {
-        checkingImage.clear();
-        const auto requested = std::exchange(requestedOpen,QString{});
         if (chosen.isEmpty() && error.isEmpty()) {
           resolvingCover = false;
-          if (result.reason.empty()) automaticCover = QString::fromStdString(result.file_id);
+          if (result.reason.empty()) registerCover(QString::fromStdString(result.file_id));
           syncCover();
+          const int i = fileIndexById(QString::fromStdString(result.file_id));
+          if (i < 0 || viewers.at(i).primary != Mode::picture) {
+            initialPreview();
+            return;
+          }
         }
         if (!error.isEmpty()) {
           detailsError(error);
           return;
         }
         if (!result.reason.empty()) {
-          if (!chosen.isEmpty() && (result.reason == "no_image" || result.reason == "unsupported")) {
-            externalFiles.insert(chosen);
-            if (requested == chosen && file == chosen) window->workingCopies->open(this,chosen);
-          }
-          note->setText(why(result.reason));
-          note->show();
+          showReason(result.reason == "no_image" || result.reason == "unsupported"
+                         ? tr("Cannot decode the image") : why(result.reason),false);
           window->recordMessage(note->text(), am::log::Level::warning);
           canvas->painted = [this] { emit frameReady(); };
           canvas->update();
@@ -2038,11 +2326,8 @@ void Inspector::showImage(QString chosen) {
             QSignalBlocker block(files);
             auto* item = fileItem(i);
             files->setCurrentItem(item);
-            // A successful decode can identify an image with an unknown extension.
-            if (pictures->findData(i) < 0) pictures->insertItem(picturePosition(i), item->text(0), i);
-#ifdef AM_WITH_RENDER3D
-            modelPanel->lastImage = i;
-#endif
+            activeMode = Mode::picture;
+            lastImage = i;
             syncPictures();
             break;
           }
@@ -2070,8 +2355,7 @@ void Inspector::showImage(QString chosen) {
             },
             [this](std::pair<QImage, QString> full, QString problem) {
               if (!problem.isEmpty() || full.first.isNull()) {
-                note->setText(problem.isEmpty() ? full.second : problem);
-                note->show();
+                showReason(problem.isEmpty() ? full.second : problem,false);
                 window->recordMessage(note->text(), am::log::Level::warning);
                 return;
               }
@@ -2283,6 +2567,7 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
   if (event->type() == QEvent::KeyPress && !QApplication::activePopupWidget()) {
     const auto* key = static_cast<QKeyEvent*>(event);
     auto* target = qobject_cast<QWidget*>(obj);
+    if (target == textView && key->key() != Qt::Key_Escape) return false;
 #ifdef AM_WITH_RENDER3D
     if (target && target->hasFocus() && qobject_cast<ModelView*>(target) && ModelView::handles(*key)) return false;
     if (target && (target == preview || preview->isAncestorOf(target)) && !modelPanel->isHidden() &&
@@ -2293,7 +2578,9 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
 #endif
     if (target && (target == preview || preview->isAncestorOf(target)) &&
         key->modifiers() == Qt::NoModifier && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
-      stepPicture(key->key() == Qt::Key_Right ? 1 : -1);
+      const int delta = key->key() == Qt::Key_Right ? 1 : -1;
+      if (activeMode == Mode::text) stepText(delta);
+      else if (activeMode == Mode::picture) stepPicture(delta);
       return true;
     }
   }

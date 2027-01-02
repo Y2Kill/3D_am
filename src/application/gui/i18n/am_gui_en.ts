@@ -2594,6 +2594,90 @@ Status: %6</translation>
         <source>Copy Value</source>
         <translation>Copy Value</translation>
     </message>
+    <message>
+        <source>This file type cannot be opened safely. Use Export instead.</source>
+        <translation>This file type cannot be opened safely. Use Export instead.</translation>
+    </message>
+    <message>
+        <source>This file is empty.</source>
+        <translation>This file is empty.</translation>
+    </message>
+    <message>
+        <source>Text files</source>
+        <translation>Text files</translation>
+    </message>
+    <message>
+        <source>Text</source>
+        <translation>Text</translation>
+    </message>
+    <message>
+        <source>Showing only the beginning of the file.</source>
+        <translation>Showing only the beginning of the file.</translation>
+    </message>
+    <message>
+        <source>Show text files</source>
+        <translation>Show text files</translation>
+    </message>
+    <message>
+        <source>Show images</source>
+        <translation>Show images</translation>
+    </message>
+    <message>
+        <source>Show 3D models</source>
+        <translation>Show 3D models</translation>
+    </message>
+    <message>
+        <source>Previous text file</source>
+        <translation>Previous text file</translation>
+    </message>
+    <message>
+        <source>Opening files is disabled in safe mode.</source>
+        <translation>Opening files is disabled in safe mode.</translation>
+    </message>
+    <message>
+        <source>Open in another application</source>
+        <translation>Open in another application</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>No built-in viewer. This file type cannot be opened safely. Use Export instead.</source>
+        <translation>No built-in viewer. This file type cannot be opened safely. Use Export instead.</translation>
+    </message>
+    <message>
+        <source>No built-in viewer. Opening files is disabled in safe mode.</source>
+        <translation>No built-in viewer. Opening files is disabled in safe mode.</translation>
+    </message>
+    <message>
+        <source>No built-in viewer. Double-click to open it in another application.</source>
+        <translation>No built-in viewer. Double-click to open it in another application.</translation>
+    </message>
+    <message>
+        <source>Next text file</source>
+        <translation>Next text file</translation>
+    </message>
+    <message>
+        <source>File text</source>
+        <translation>File text</translation>
+    </message>
+    <message>
+        <source>Choose 3D or Text to preview a file.</source>
+        <translation>Choose 3D or Text to preview a file.</translation>
+    </message>
+    <message>
+        <source>Cannot read this file as text. Its encoding is unknown or it contains binary data.</source>
+        <translation>Cannot read this file as text. Its encoding is unknown or it contains binary data.</translation>
+    </message>
+    <message>
+        <source>3D</source>
+        <translation>3D</translation>
+    </message>
+    <message>
+        <source>2D</source>
+        <translation>2D</translation>
+    </message>
 </context>
 <context>
     <name>JobCenter</name>
@@ -11459,14 +11543,6 @@ Created %1</translation>
         <translation>1 triangle</translation>
     </message>
     <message>
-        <source>2D</source>
-        <translation>2D</translation>
-    </message>
-    <message>
-        <source>3D</source>
-        <translation>3D</translation>
-    </message>
-    <message>
         <source>3D view is off in safe mode.</source>
         <translation>3D view is off in safe mode.</translation>
     </message>
@@ -11517,14 +11593,6 @@ Created %1</translation>
     <message>
         <source>Show 3D</source>
         <translation>Show 3D</translation>
-    </message>
-    <message>
-        <source>Show 3D models</source>
-        <translation>Show 3D models</translation>
-    </message>
-    <message>
-        <source>Show images</source>
-        <translation>Show images</translation>
     </message>
     <message>
         <source>Show the first 3D model</source>

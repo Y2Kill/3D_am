@@ -24,6 +24,10 @@ enum class Codepage { utf8, cp437, cp866, cp1251, cp850, gbk, cp932, cp949 };
 std::optional<Codepage> codepage_from_name(std::string_view);
 // Strict decoding rejects undefined codes and truncated multibyte sequences.
 bool decode_strict(std::span<const std::uint8_t>, Codepage, std::string&);
+// A preview may end inside the last code point. A complete file may not.
+// Accept UTF-8, BOM-marked UTF-16 and recognizable Windows-1251 text.
+std::optional<std::string> decode_preview(std::span<const std::uint8_t> bytes, bool partial);
+
 struct EncodingAlternative {
   Codepage codepage;
   std::vector<std::string> sample;

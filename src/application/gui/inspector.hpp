@@ -11,6 +11,7 @@ class Catalog;
 class MainWindow;
 class QComboBox;
 class QLineEdit;
+class QPlainTextEdit;
 class QToolButton;
 class QPushButton;
 class QLabel;
@@ -101,8 +102,30 @@ class Inspector final : public QObject {
   friend class WorkingCopies;
   QWidget* copyBanner = nullptr;
   QToolButton* copyOptions = nullptr;
-  QSet<QString> externalFiles;
-  QString checkingImage, requestedOpen;
+  enum class Mode { none, picture, model, text };
+  struct Viewers {
+    Mode primary;
+    // One file may supply more than one kind of preview.
+    QList<Mode> modes;
+  };
+  static Viewers viewersFor(const nlohmann::json&);
+  QList<Viewers> viewers;
+  Mode activeMode = Mode::none;
+  void markViewer(int, QTreeWidgetItem*);
+  void registerCover(const QString&);
+  void initialPreview();
+  void syncModes();
+  void selectPreview(int);
+  void resetPreview();
+  void showText(int);
+  void stepText(int);
+  void showReason(QString, bool offerOpen);
+  QWidget *modes, *textControls, *reasonPanel;
+  QPlainTextEdit* textView;
+  QPushButton* openFile;
+  QToolButton *two, *three, *textMode, *previousText, *nextText;
+  QComboBox* texts;
+  int lastImage = -1, lastText = -1;
   void checkMenu();
   QWidget *emptyPreview = nullptr, *emptyFiles = nullptr;
   QToolButton* plus = nullptr;
@@ -189,10 +212,8 @@ class Inspector final : public QObject {
   Canvas* canvas;
 #ifdef AM_WITH_RENDER3D
   QPointer<ModelPanel> modelPanel;
-  void selectPreview(int);
   void showModel(int);
   void syncAxis(bool reset = false);
-  void syncModes();
 #endif
   QLabel* note;
   QComboBox* filter;

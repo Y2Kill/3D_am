@@ -928,8 +928,11 @@ void MainWindow::sizeDefaultDocks() {
   auto* controls = preview->findChild<QWidget*>("previewImages");
   // The header is still hidden before the first selection. Measure its image action directly.
   const auto* header = preview->findChild<QPushButton*>("setCover");
+  const auto* strip = preview->findChild<QWidget*>("previewHeader");
+  const int headerHeight = strip->isHidden() ? header->sizeHint().height()
+                                             : std::max(header->sizeHint().height(),strip->sizeHint().height());
   const int chrome = preview->titleBarWidget()->sizeHint().height() + controls->sizeHint().height() +
-                     header->sizeHint().height() + 2 * controls->parentWidget()->layout()->spacing() + 4;
+                     headerHeight + 2 * controls->parentWidget()->layout()->spacing() + 4;
   const int target = (side - 6) * 3 / 4 + chrome;
   const int fileHeight = std::max(files->minimumSizeHint().height(), files->fontMetrics().height() * 7);
   const int total = preview->height() + files->height() + details->height();

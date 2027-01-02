@@ -10,9 +10,17 @@ Double-click the image or model, or press **Enter** in the catalog, to open the 
 
 Use **Previous image** and **Next image** below the picture, or press **Left** and **Right** with focus in Preview. The buttons follow the order in [Files](files.md), skip other file types and stop at the first and last images. Pick an [original file name](files.md#original-names) in the list to jump directly to an image. These controls reset the Files filter to **All** and select the same file.
 
+## Read text
+
+Choose **Text** or select a text file in [Files](files.md). Preview reads TXT, Markdown and files named README, LICENSE or COPYING without an extension. If there are no pictures or viewable models, the first text opens automatically. Use the arrows or list below the text to switch files.
+
+Text wraps to fit the panel. Select text with the mouse or **Shift** and the arrow keys. Press **Ctrl+A** to select all and **Ctrl+C** to copy. The viewer is read-only. It shows Markdown and HTML as plain text and does not follow links.
+
+Preview reads UTF-8, UTF-16 with a byte order mark and recognizable Windows-1251 text. For files larger than 1 MiB, you see the beginning and a notice. If the encoding is unclear or the file contains binary data, choose **Open** to try another application.
+
 ## View a model
 
-Choose **3D**, or **Show 3D** if there are no viewable pictures. Preview looks for STL first, followed by PLY, OBJ and 3MF. It opens the first file of the preferred format in file order. You can also select a specific model in [Files](files.md). For a slow load, a progress bar and **Cancel** appear. Selecting another file or closing Preview also cancels the load.
+Choose **3D**, or **Show 3D** when models are the only available view. Preview looks for STL first, followed by PLY, OBJ and 3MF. It opens the first file of the preferred format in file order. You can also select a specific model in [Files](files.md). For a slow load, a progress bar and **Cancel** appear. Selecting another file or closing Preview also cancels the load.
 
 You can view ASCII and binary PLY 1.0 surfaces and polygon faces in OBJ files. The viewer draws the surface in gray, ignoring stored colors, normals and textures. It skips empty and degenerate faces. Complex or self-intersecting polygons and concave faces with more than 512 vertices may look different from the original. Point clouds and triangle strips cannot be displayed.
 

@@ -30,6 +30,10 @@ struct CatalogOptions {
   geometry::ModelLimits model_limits{};
 #endif
 };
+struct TextPreview {
+  std::optional<std::string> utf8;
+  bool partial = false;
+};
 struct Thumbnail {
   std::string file_id, reason, key;
   bool cache_hit = false;
@@ -70,6 +74,8 @@ class CatalogSession {
   Result<catalog::query::ModelSources> model_sources(std::string_view id, std::stop_token stop = {}) {
     return reader_.model_sources(id, {stop, {}});
   }
+  Result<TextPreview> text_file(const repository::AssetRef&, std::string_view file,
+                               std::string_view manifest, std::stop_token stop = {});
   Result<Thumbnail> file_thumbnail(std::string_view id, std::string_view file, std::stop_token = {});
   Result<Thumbnail> image_file(std::string_view id, std::string_view file, int longest, std::stop_token = {});
 #ifdef AM_WITH_RENDER3D
