@@ -173,6 +173,9 @@ void exerciseImportLimit();
 void exerciseNewLibrary();
 void exerciseImportPlan();
 void exerciseImportSources();
+void exerciseScanJobs();
+void exerciseScanHandoff();
+void exerciseScanColors();
 void exerciseRestore();
 void exerciseBackupOutcomes();
 void exerciseBackupPause();
@@ -1681,6 +1684,10 @@ private slots:
     importing->findChild<QPushButton*>("importScan")->click();
     auto* sources = importing->findChild<QTreeWidget*>("sourceTree");
     QTRY_VERIFY_WITH_TIMEOUT(sources->isVisible(), waitMs);
+    auto* scanDock = window.findChild<QDockWidget*>("jobs");
+    scanDock->show();
+    scanDock->raise();
+    check("importScanRow", scanDock->findChild<QPushButton*>("showImportScan"));
     check("importReview", sources);
     check("importDecision", importing->findChild<QPushButton*>("skipImport"));
     auto* scanMore = importing->findChild<QPushButton*>("scanDetails");
@@ -3493,6 +3500,13 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(window.ready(), waitMs);
     qInfo() << "Dark" << style() << color().name();
     shot(window, "dark-windows");
+    for (auto* view : window.findChildren<QAbstractItemView*>()) {
+      if (!view->alternatingRowColors() || rules::highContrast()) continue;
+      view->ensurePolished();
+      const auto alternate = view->palette().alternateBase().color();
+      qInfo() << view->objectName() << view->palette().base().color() << alternate << view->palette().highlight().color();
+      QVERIFY2(alternate.red() == alternate.green() && alternate.green() == alternate.blue(), qPrintable(view->objectName()));
+    }
     auto* editMenu = submenu(window.menuBar(), "Edit");
     QVERIFY(editMenu);
     QVERIFY(editMenu->grab().save(root + "/dark-windows-edit.png"));
@@ -14699,6 +14713,9 @@ private slots:
   void importRun() { exerciseImportRun(); }
   void importRematch() { exerciseImportRematch(); }
   void importPlan() { exerciseImportPlan(); }
+  void scanJobs() { exerciseScanJobs(); }
+  void scanHandoff() { exerciseScanHandoff(); }
+  void scanColors() { exerciseScanColors(); }
   void importSources() { exerciseImportSources(); }
   void restoreWindow() { exerciseRestore(); }
 

@@ -49,6 +49,9 @@ struct ScanProgress {
   std::uint64_t nodes = 0, files = 0;
   ScanStage stage = ScanStage::walk;
   std::filesystem::path current{};
+  // Only raw input hashing has a bounded byte count. Archive probes are separate work.
+  std::uint64_t hashed_bytes = 0;
+  std::optional<std::uint64_t> hash_total{};
 };
 enum class ScanIo { stat, enumerate, open, header, hash, shortcut, zip_probe };
 struct ScanHooks {

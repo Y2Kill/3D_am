@@ -6,6 +6,7 @@
 #include "catalog.hpp"
 #include "job_center.hpp"
 #include "am/application/import_service.hpp"
+#include "am/services/import/run.hpp"
 #include "am/application/window_owner.hpp"
 #include "translations.hpp"
 #include "am/application/catalog_session.hpp"
@@ -376,6 +377,12 @@ ImportReview::ImportReview(ImportDialog* parent) : QWidget(parent), dialog(paren
   auto* jobs = dialog->window->jobsWindow;
   connect(showJobs, &QPushButton::clicked, this, [jobs] { jobs->openCenter(); });
   connect(jobs, &JobCenter::recordsChanged, this, &ImportReview::refreshJobs);
+  connect(jobs, &JobCenter::queueFailed, this, [this, jobs](const QString& reason) {
+    if (!starting() || jobs->rows.entries.contains(startingRun)) return;
+    queueError = reason;
+    dialog->report(reason);
+    dialog->showActivity();
+  });
   connect(close, &QPushButton::clicked, dialog, &QWidget::hide);
   connect(rescan, &QPushButton::clicked, dialog, &ImportDialog::newScan);
   connect(tree, &QTreeWidget::itemSelectionChanged, this, &ImportReview::details);
@@ -484,6 +491,7 @@ void ImportReview::rebuild() {
   std::unordered_map<std::string, QTreeWidgetItem*> items;
   int counts[5]{};
   quint64 bytes = 0;
+  questionCount = 0;
   int exactCount = 0;
   {
     QSignalBlocker block(tree);
@@ -545,6 +553,7 @@ void ImportReview::rebuild() {
       ++counts[row.filter];
       if (reuse) {
         describe(id, row);
+        if (row.filter == Ask) questionCount += 1 + row.extra;
         if (row.unresolvedExact) ++exactCount;
         item->setText(0, field(c, "title_hint"));
         continue;
@@ -563,6 +572,7 @@ void ImportReview::rebuild() {
       item->setData(2, Qt::UserRole, row.bytes);
       item->setText(0, field(c, "title_hint"));
       describe(id, row);
+      if (row.filter == Ask) questionCount += 1 + row.extra;
       if (row.unresolvedExact) ++exactCount;
     }
     if (items.contains(old.toStdString())) tree->setCurrentItem(items.at(old.toStdString()));
@@ -610,6 +620,7 @@ void ImportReview::rebuild() {
   tree->verticalScrollBar()->setValue(position);
   if (!reuse && tree->currentItem()) tree->scrollToItem(tree->currentItem());
   refreshJobs();
+  dialog->showActivity();
 }
 void ImportReview::filterRows() {
   if (editing) return;
@@ -1193,6 +1204,9 @@ void ImportReview::regroup(int action, bool parent) {
 }
 
 void ImportReview::clearPlan() {
+  readyCount = askCount = questionCount = 0;
+  startingRun.clear();
+  queueError.clear();
   QSignalBlocker block(tree);
   tree->clear();
   rows.clear();
@@ -1233,6 +1247,12 @@ void ImportReview::refreshJobs() {
   if (!draft || editing) return;
   if (submitted.empty()) return updateRunButton();
   const auto& entries = dialog->window->jobsWindow->rows.entries;
+  if (starting() && entries.contains(startingRun)) {
+    startingRun.clear();
+    if (!queueError.isEmpty()) dialog->report({});
+    queueError.clear();
+    dialog->showActivity();
+  }
   using State = am::contracts::JobState;
   std::map<std::string, const JobRow*> children;
   for (const auto& child : entries) {
@@ -1321,6 +1341,7 @@ void ImportReview::queue() {
                         token = dialog->stop.get_token()] {
     std::set<std::string> added;
     QString job;
+    QMap<QString, QString> names;
     auto prepare = [&]() -> am::Result<void> {
       auto currentStamp = draft->matches_current();
       if (!currentStamp) return currentStamp.error();
@@ -1334,6 +1355,9 @@ void ImportReview::queue() {
       }
       auto plan = draft->plan();
       if (!plan) return plan.error();
+      auto labels = imp::job_source_names(*plan);
+      if (labels) for (const auto& id : selection)
+        if (auto it = labels->find(id); it != labels->end()) names.insert(text(id), text(it->second));
       return owner->write([&](auto& catalog) -> am::Result<void> {
         if (catalog.library().config().library_id != owner->library_id()) return am::Error::make(
             am::Errc::conflict, "Library changed").id("am.library.config_invalid");
@@ -1344,7 +1368,7 @@ void ImportReview::queue() {
       });
     };
     auto done = prepare();
-    QMetaObject::invokeMethod(this, [this, job, done = std::move(done), selection, added] {
+    QMetaObject::invokeMethod(this, [this, job, done = std::move(done), selection, added, names = std::move(names)] {
       editing = false;
       setEnabled(true);
       if (!done) dialog->report(guiMessage(done.error()));
@@ -1358,6 +1382,9 @@ void ImportReview::queue() {
         for (const auto& id : selection) submitted.emplace(id, Run{job, tr("Waiting"), {}});
         canUndo = false;  // Never undo across the admission boundary.
         auto* window = dialog->window;
+        startingRun = job;
+        queueError.clear();
+        window->jobsWindow->submittedNames.insert(job, names);
         window->jobsWindow->startQueue(true);
         window->readLibrary(true);
         dialog->report({});

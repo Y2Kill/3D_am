@@ -13,6 +13,10 @@ Use **File → Import…**, choose **Import…** in an empty catalog or drop fol
 3. Select **Compare file contents to find exact duplicates (slower)** to compute hashes. Matching names and sizes alone suggest a possible duplicate.
 4. Choose **Scan**. The window shows the current stage, file count and path. **Cancel** brings back your list. Closing the window lets the scan continue. Click **Import** in the status bar to return.
 
+You can also follow the scan in [Jobs](jobs.md#preparing-an-import). During **Computing hashes**, the percentage measures bytes read from the input files, including individual archive volumes. Other stages and scans with an unknown total show a moving bar. Finishing the hashes still leaves the plan to prepare.
+
+Choose **Review** in Jobs to see the plan, including an empty result. After a partial submission the row shows what remains. While **Starting jobs…** is visible, the submitted work is waiting to appear in Jobs.
+
 If a scan is incomplete, choose **Show Details…** above the plan to check unreadable sources, limits and files outside the plan. Reconnect a missing drive before scanning again.
 
 ![Import sources and scan options](images/import.png)

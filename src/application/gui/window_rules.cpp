@@ -141,11 +141,29 @@ QPalette selectionColors() {
     const bool dark = colors.color(group, QPalette::Base).lightness() < 128;
     colors.setColor(group, QPalette::Highlight, dark ? QColor(31,61,82) : QColor(211,232,247));
     colors.setColor(group, QPalette::HighlightedText, colors.color(group, QPalette::Text));
-    colors.setColor(group, QPalette::Accent, dark ? QColor(98,185,247) : QColor(17,102,164));
+    colors.setCurrentColorGroup(group);
+    colors.setColor(group, QPalette::Accent, accent(colors));
   }
+  colors.setCurrentColorGroup(QApplication::palette().currentColorGroup());
   return colors;
 }
 }  // namespace
+
+QColor accent(const QPalette& colors) {
+  if (highContrast()) return colors.highlight().color();
+  return colors.base().color().lightness() < 128 ? QColor(98,185,247) : QColor(17,102,164);
+}
+ProgressColors progressColors(const QPalette& colors, bool selected, bool alternate) {
+  const auto fill = selected ? colors.highlightedText().color() : colors.accent().color();
+  const auto paper = colors.color(selected ? QPalette::Highlight : alternate ? QPalette::AlternateBase : QPalette::Base);
+  // A slight tint makes the unfilled length visible without competing with the fill.
+  for (int weight = 18; weight > 0; --weight) {
+    auto blend = [weight](int a, int b) { return (a * (100 - weight) + b * weight) / 100; };
+    const QColor track(blend(paper.red(), fill.red()), blend(paper.green(), fill.green()), blend(paper.blue(), fill.blue()));
+    if (contrastRatio(track, fill) >= 3) return {fill, track};
+  }
+  return {fill, paper};
+}
 
 void trackFocus() {
   static QPointer<FocusTracker> tracker;
@@ -191,7 +209,17 @@ void styleView(QWidget* widget) {
     style->setParent(view);
     view->setStyle(style);
   }
-  view->setPalette(selectionColors());
+  auto colors = selectionColors();
+  if (view->alternatingRowColors()) {
+    for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+      const auto base = colors.color(group, QPalette::Base);
+      const int gray = qGray(base.rgb());
+      // Hypothesis: one quiet step from Base, independent of the system tint.
+      const int level = gray + (gray < 128 ? 10 : -10);
+      colors.setColor(group, QPalette::AlternateBase, QColor(level, level, level));
+    }
+  }
+  view->setPalette(colors);
 }
 
 void ToggleButton::paintEvent(QPaintEvent* event) {

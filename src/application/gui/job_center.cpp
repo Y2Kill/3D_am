@@ -2,6 +2,7 @@
 #include "window_rules.hpp"
 
 #include "job_center.hpp"
+#include "import_dialog.hpp"
 #include "bulk_controller.hpp"
 #include "draft_queue.hpp"
 #include "am/services/axis_jobs.hpp"
@@ -59,6 +60,26 @@ QString localTime(const QString& iso, bool full) {
 
 namespace {
 using State = am::contracts::JobState;
+void paintProgress(QPainter& painter, QRect track, int value, const rules::ProgressColors& colors) {
+  if (track.isEmpty()) return;
+  painter.fillRect(track, colors.track);
+  if (value <= 0) return;
+  track.setWidth(std::max(1, track.width() * value / 100));
+  painter.fillRect(track, colors.fill);
+}
+
+// Keep Qt's busy animation and accessible value. A scan sits on Window, outside the tree.
+class ScanMeter final : public QProgressBar {
+  void paintEvent(QPaintEvent* event) override {
+    if (maximum() == 0) return QProgressBar::paintEvent(event);
+    auto colors = palette();
+    colors.setColor(QPalette::Accent, rules::accent(colors));
+    colors.setColor(QPalette::Base, colors.window().color());
+    QPainter painter(this);
+    paintProgress(painter, rect(), value(), rules::progressColors(colors, false, false));
+  }
+};
+
 // Draw the bar below the label so selection and both palettes keep their
 // normal text contrast. No per-row widget is needed for large histories.
 class ProgressDelegate final : public QStyledItemDelegate {
@@ -71,11 +92,10 @@ class ProgressDelegate final : public QStyledItemDelegate {
     QStyledItemDelegate::paint(painter, opt, index);
     const int value = index.data(Qt::UserRole).toInt();
     if (value < 0) return;
-    auto track = opt.rect.adjusted(4, opt.rect.height() - 4, -4, -1);
-    const bool selected = opt.state & QStyle::State_Selected;
-    painter->fillRect(track, opt.palette.mid());
-    track.setWidth(track.width() * value / 100);
-    painter->fillRect(track, selected ? opt.palette.highlightedText() : opt.palette.highlight());
+    const auto track = opt.rect.adjusted(4, opt.rect.height() - 5, -4, -1);
+    const auto colors = rules::progressColors(opt.palette, opt.state & QStyle::State_Selected,
+                                              opt.features & QStyleOptionViewItem::Alternate);
+    paintProgress(*painter, track, value, colors);
   }
 };
 
@@ -230,6 +250,66 @@ class ButtonRows final : public QWidget {
 };
 constexpr int pageSize = 100;  // Presentation hypothesis, not a storage limit.
 }  // namespace
+// Scans have no JobID. Keep pagination, selection and batch commands independent.
+class ScanRow final : public QWidget {
+ public:
+  QLabel *heading, *detail;
+  QPushButton *showPlan, *cancel;
+  QProgressBar* bar;
+  bool present = false;
+
+  explicit ScanRow(QWidget* parent) : QWidget(parent) {
+    setObjectName("importScanRow");
+    auto* layout = new QHBoxLayout(this);
+    rules::applySpacing(layout, 0);
+    auto* labels = new QVBoxLayout;
+    labels->setSpacing(1);
+    layout->addLayout(labels, 1);
+    heading = line(labels, {}, true);
+    heading->setObjectName("scanHeading");
+    detail = line(labels, {});
+    detail->setObjectName("scanDetail");
+    bar = new ScanMeter;
+    bar->setObjectName("scanMeter");
+    bar->setAccessibleName(JobCenter::tr("Import scan progress"));
+    bar->setTextVisible(false);
+    bar->setFixedHeight(4);
+    labels->addWidget(bar);
+    showPlan = new QPushButton;
+    showPlan->setObjectName("showImportScan");
+    cancel = new QPushButton(JobCenter::tr("Cancel"));
+    cancel->setObjectName("stopImportScan");
+    cancel->setAccessibleName(JobCenter::tr("Cancel import scan"));
+    for (auto* button : {showPlan, cancel}) {
+      layout->addWidget(button);
+      button->setAutoDefault(false);
+    }
+    hide();
+  }
+  void display(const ImportActivity& state) {
+    present = !state.title.isEmpty();
+    if (!present) {
+      hide();
+      return;
+    }
+    heading->setText(state.title);
+    const auto value = state.percent < 0 ? state.details : state.details + " · " + QString::number(state.percent) + "%";
+    detail->setText(value);
+    setAccessibleName(state.title + " · " + value);
+    setToolTip(state.hint.toHtmlEscaped());
+    showPlan->setText(state.action);
+    showPlan->setAccessibleName(state.action + " " + state.title);
+    if (!state.cancellable && cancel->hasFocus()) showPlan->setFocus();
+    cancel->setVisible(state.cancellable);
+    bar->setVisible(state.cancellable);
+    if (state.percent < 0) bar->setRange(0, 0);
+    else {
+      bar->setRange(0, 100);
+      bar->setValue(state.percent);
+    }
+  }
+};
+
 JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(parent) {
   setObjectName("jobCenter");
   setWindowTitle(tr("Job Center"));
@@ -280,6 +360,8 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   notice = line(main, {});
   notice->setObjectName("jobNotice");
   notice->hide();
+  centerScan = new ScanRow(this);
+  main->addWidget(centerScan);
   auto* body = new QHBoxLayout;
   auto* split = new QSplitter;
   split->setChildrenCollapsible(false);
@@ -326,6 +408,8 @@ JobCenter::JobCenter(MainWindow* parent) : QDialog(parent, Qt::Window), window(p
   split->addWidget(scroll);
   split->setSizes({620, 365});
   main->addLayout(body, 1);
+  QWidget::setTabOrder(centerScan->showPlan, centerScan->cancel);
+  QWidget::setTabOrder(centerScan->cancel, tree);
   batchNotice = line(main, {});
   batchNotice->setObjectName("jobBatchResult");
   batchNotice->hide();
@@ -373,6 +457,8 @@ void JobCenter::reset() {
   delete updates;
   updates = nullptr;
   rows = {};
+  submittedNames.clear();
+  setImportActivity({});
   lastEvent.clear();
   pending = false;
   repaintJobs.stop();
@@ -392,6 +478,16 @@ void JobCenter::hideEvent(QHideEvent* e) {
   }
   QDialog::hideEvent(e);
 }
+void JobCenter::retainName(JobRow& row, const JobRow* previous) const {
+  if (row.job.type != "import.asset") return;
+  const auto run = submittedNames.constFind(text(row.job.parent_id.value_or("")));
+  const auto name = run == submittedNames.cend() ? QString{} : run->value(row.params["candidate_id"].toString());
+  if (!name.isEmpty()) row.title = row.source = name;
+  else if (previous && previous->title != tr("Asset") && row.title == tr("Asset")) {
+    row.title = previous->title;
+    row.source = previous->source;
+  }
+}
 void JobCenter::apply(const Snapshot& snap, bool poll) {
   if (!snap.locked || !snap.ownLock) foreign = snap.locked;
   const auto reason = window->options.safe ? tr("Safe mode. Jobs are read-only.")
@@ -408,6 +504,17 @@ void JobCenter::apply(const Snapshot& snap, bool poll) {
       if (!fresh.entries.contains(id)) fresh.order.append(id);
       fresh.entries.insert(id, rows.entries.value(id));
     }
+  }
+  // Avoid detaching a shared history on every poll. Resolve only missing names.
+  QStringList unresolved;
+  for (auto it = fresh.entries.cbegin(); it != fresh.entries.cend(); ++it)
+    if (it->job.type == "import.asset" && it->title == tr("Asset") &&
+        (submittedNames.contains(text(it->job.parent_id.value_or(""))) ||
+         (rows.entries.contains(it.key()) && rows.entries.constFind(it.key())->title != it->title)))
+      unresolved << it.key();
+  for (const auto& id : unresolved) {
+    const auto previous = rows.entries.constFind(id);
+    retainName(fresh.entries[id], previous == rows.entries.cend() ? nullptr : &*previous);
   }
   if (poll) {
     const auto& old = rows.schedule;
@@ -490,8 +597,7 @@ void JobCenter::receive(const am::jobs::JobEvent& e) {
   if (e.kind == am::jobs::EventKind::progress && it != rows.entries.end()) {
     it->job.progress = e.job.progress;
     it->rate = e.rate.value_or(0);
-    if (e.import_progress && !e.import_progress->source.empty())
-      it->title = it->source = text(e.import_progress->source);
+    // The executor reports the current file, which may change many times per asset.
     if (tree->selectedItems().size() == 1 && selected() == id && heading->text() != title(id)) heading->setText(title(id));
     updateProgress(id);
     emit activityChanged();
@@ -499,7 +605,10 @@ void JobCenter::receive(const am::jobs::JobEvent& e) {
   }
   if (it == rows.entries.end()) rows.order.append(id);
   auto source = it == rows.entries.end() ? QString{} : it->source;
-  rows.entries.insert(id, describeJob(e.job, source));
+  auto row = describeJob(e.job, source);
+  if (it != rows.entries.end() && e.job.type == "import.asset") row.title = it->title;
+  retainName(row, it == rows.entries.end() ? nullptr : &*it);
+  rows.entries.insert(id, std::move(row));
   if (e.kind == am::jobs::EventKind::finished && e.job.type == "metadata.bulk" && !window->finishing) {
     window->catalog->model->checkIndex();
     window->catalog->searchBar->refreshIndex();
@@ -786,7 +895,7 @@ void JobCenter::fill(QString select) {
   }
   for (int i = 0; i < 5; ++i)
     filters->button(i)->setText(filterLabels[i] + " " + QString::number(counts[i]));
-  emptyTable->setVisible(visible.empty());
+  showScan();
   if (filter == 4)
     std::reverse(visible.begin(), visible.end());
   else
@@ -1553,6 +1662,14 @@ void JobCenter::installDock(QDockWidget* host) {
   empty->setObjectName("noActiveJobs");
   empty->setAlignment(Qt::AlignCenter);
   layout->setStretch(0, 1);
+  dockScan = new ScanRow(panel);
+  layout->addWidget(dockScan);
+  for (auto* row : {dockScan, centerScan}) {
+    connect(row->showPlan, &QPushButton::clicked, window, [this] { window->showImport(); });
+    connect(row->cancel, &QPushButton::clicked, window, [this] {
+      if (window->importing) window->importing->cancelScan();
+    });
+  }
   dockList = new QTreeWidget;
   dockList->setObjectName("activeJobs");
   dockList->setAccessibleName(tr("Active jobs"));
@@ -1595,6 +1712,22 @@ void JobCenter::installDock(QDockWidget* host) {
   window->statusBar()->addPermanentWidget(running);
   updateDock();
 }
+void JobCenter::showScan() {
+  const bool show = centerScan->present && filters->checkedId() <= 1;
+  centerScan->setVisible(show);
+  emptyTable->setVisible(visible.empty() && (!show || !search->text().trimmed().isEmpty()));
+}
+
+void JobCenter::setImportActivity(const ImportActivity& state) {
+  if (!dockScan) return;
+  const auto height = dockScan->present ? dockScan->sizeHint().height() : 0;
+  dockScan->display(state);
+  dockScan->setVisible(dockScan->present);
+  centerScan->display(state);
+  showScan();
+  if (height != (dockScan->present ? dockScan->sizeHint().height() : 0)) sizeDock();
+}
+
 void JobCenter::updateDock() {
   if (!dockList) return;
   auto selectedId = dockList->currentItem() ? dockList->currentItem()->data(0, Qt::UserRole).toString() : QString{};
@@ -1668,13 +1801,14 @@ void JobCenter::sizeDock() {
   if (!dockList) return;
   auto* panel = dockList->parentWidget();
   auto* dock = qobject_cast<QDockWidget*>(panel->parentWidget());
-  const bool idle = dockItems.isEmpty(), expand = !idle && dockList->isHidden();
+  const bool idle = dockItems.isEmpty() && !dockScan->present;
+  const bool expand = !dockItems.isEmpty() && dockList->isHidden();
   dock->findChild<QPushButton*>("openJobCenter")->setFocusPolicy(idle ? Qt::ClickFocus : Qt::StrongFocus);
-  dockList->setVisible(!idle);
+  dockList->setVisible(!dockItems.isEmpty());
   empty->setVisible(idle);
   const auto margins = panel->layout()->contentsMargins();
-  int content = empty->sizeHint().height();
-  if (!idle) {
+  int content = idle ? empty->sizeHint().height() : 0;
+  if (!dockItems.isEmpty()) {
     content = 2 * dockList->frameWidth();
     if (dockList->horizontalScrollBar()->maximum() > 0) content += dockList->horizontalScrollBar()->sizeHint().height();
     int least = content;
@@ -1684,6 +1818,11 @@ void JobCenter::sizeDock() {
       if (i == 0) least += row;  // The first job stays whole at any window size.
     }
     dockList->setMinimumHeight(least);
+  }
+  if (dockScan->present) {
+    const int height = dockScan->heightForWidth(panel->width() - margins.left() - margins.right());
+    content += height > 0 ? height : dockScan->sizeHint().height();
+    if (!dockItems.isEmpty()) content += panel->layout()->spacing();
   }
   content += margins.top() + margins.bottom();
   // A floating or tabbed panel shares no height with the catalog.
@@ -1698,7 +1837,7 @@ void JobCenter::sizeDock() {
 }
 // At its full height the panel shows every row, so a higher limit stays in force.
 void JobCenter::dockDragged() {
-  if (!dockList || dockItems.isEmpty()) return;
+  if (!dockList || (dockItems.isEmpty() && !dockScan->present)) return;
   const auto* panel = dockList->parentWidget();
   const int height = static_cast<QWidget*>(panel->parentWidget())->height();
   window->activeJobsHeight = panel->height() < panel->maximumHeight() ? height : std::max(dockLimit(), height);
@@ -1931,6 +2070,7 @@ void JobCenter::startQueue(bool submitted) {
       starting = false;
       if (window->finishing) return;
       if (std::exchange(again, false)) startQueue(true);
+      if (!done) emit queueFailed(guiMessage(done.error()));
       if (!done) window->warn(guiMessage(done.error()), done.error().message_id);
       window->readLibrary(true);
     });

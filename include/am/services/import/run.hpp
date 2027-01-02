@@ -39,6 +39,7 @@ class CheckedRun {
   friend Result<QueuedRun> enqueue_run(catalog::Catalog&,const CheckedRun&);
 };
 Result<QueuedRun> enqueue_run(catalog::Catalog&,const CheckedRun&);
+Result<std::map<std::string, std::string>> job_source_names(const ImportPlan&);
 // Display names for queued children, before they have an index entry.
 // Reads the matching plan only, never the source Assets.
 Result<std::map<std::string, std::string>> job_source_names(const std::filesystem::path& plan, std::string_view sha);

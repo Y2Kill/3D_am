@@ -1159,6 +1159,10 @@ struct Tour {
       importing->findChild<QPushButton*>("importScan")->click();
       QTRY_VERIFY_WITH_TIMEOUT(scanning.available(), 30000);
       visit(importing, "scanning");
+      auto* scanCenter = w.findChild<JobCenter*>();
+      scanCenter->openCenter();
+      visit(scanCenter, "center", "scanning");
+      scanCenter->hide();
       resume.release();
       auto* review = importing->findChild<QTabWidget*>("importTabs");
       QTRY_VERIFY_WITH_TIMEOUT(review && review->isVisible(), 30000);

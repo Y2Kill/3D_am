@@ -6,7 +6,7 @@
 
 #include "am/services/import/run.hpp"
 #include "am/services/axis_jobs.hpp"
-#include "am/storage/db/sqlite.hpp"
+#include "am/services/catalog/query.hpp"
 #include "job_center.hpp"
 #include "translations.hpp"
 
@@ -150,40 +150,23 @@ QString AssetNames::display(const QString& id) const {
 namespace {
 AssetNames lookupNames(am::library::Library& library, const QSet<QString>& ids) {
   AssetNames result;
-  auto* db = library.database(am::library::DatabaseKind::index);
-  if (!db || ids.empty()) return result;
-  auto index = am::db::Connection::borrow(db);
-  auto query = index.prepare(R"(
-    SELECT asset_id,title,
-      (SELECT original_name FROM input_objects i WHERE i.asset_id=a.asset_id AND volume_index<=0
-       ORDER BY input_id,volume_index,object_id LIMIT 1),
-      (SELECT count(*) FROM input_objects i WHERE i.asset_id=a.asset_id AND volume_index<=0)
-    FROM assets a WHERE asset_id IN (SELECT value FROM json_each(?1)))");
-  QJsonArray keys;
-  for (const auto& id : ids) keys.append(id);
-  if (!query || !query->bind(1, QJsonDocument(keys).toJson(QJsonDocument::Compact).toStdString())) return {};
+  std::vector<std::string> keys;
+  for (const auto& id : ids) keys.push_back(id.toStdString());
+  auto names = am::catalog::query::asset_names(library, keys);
+  if (!names) return {};
   QMap<QString, int> counts;
   QMap<QString, QString> sources;
-  while (true) {
-    auto next = query->step();
-    if (!next) return {};
-    if (*next != am::db::Step::row) break;
-    const auto key = query->text(0);
-    if (!key) continue;
-    const auto id = text(*key);
-    if (!query->is_null(2)) {
-      auto source = query->text(2);
-      if (source && !source->empty()) {
-        sources[id] = result.originals[id] = text(*source);
-        const auto count = query->integer(3);
-        if (count > 1) sources[id] += QStringLiteral(" +%1").arg(count - 1);
-      }
+  for (const auto& name : *names) {
+    const auto id = text(name.id);
+    if (!name.first_source.empty()) {
+      sources[id] = text(name.first_source);
+      if (name.single_file) result.originals[id] = sources[id];
+      if (name.sources > 1) sources[id] += QStringLiteral(" +%1").arg(name.sources - 1);
     }
-    if (query->is_null(1)) continue;
-    auto title = query->text(1);
-    if (!title || text(*title).trimmed().isEmpty() || text(*title) == id) continue;
-    result.labels[id] = text(*title);
-    ++counts[text(*title)];
+    const auto title = text(name.title);
+    if (title.trimmed().isEmpty() || title == id) continue;
+    result.labels[id] = result.titles[id] = title;
+    ++counts[title];
   }
   for (auto it = result.labels.begin(); it != result.labels.end(); ++it)
     if (counts.value(it.value()) > 1 && sources.contains(it.key())) it.value() += " · " + sources.value(it.key());
@@ -233,10 +216,8 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
     const auto id = text(record.job_id);
     auto& row = result->entries[id];
     const auto asset = row.result["asset_id"].toString(row.params["asset_id"].toString());
-    if (record.parent_id && result->assets.originals.contains(asset))
-      row.title = row.source = result->assets.originals.value(asset);
-    if (!safe && record.type == "import.asset" && row.params.contains("plan_path") &&
-        row.source == row.params["plan_path"].toString()) {
+    QString name;
+    if (!safe && record.type == "import.asset" && row.params.contains("plan_path")) {
       if (opening) {
         result->namesPending = true;
         result->order.append(id);
@@ -244,11 +225,15 @@ am::Result<std::shared_ptr<JobSnapshot>> readJobs(const std::filesystem::path& r
       }
       const auto digest = row.params["plan_sha256"].toString().toStdString();
       const auto candidate = row.params["candidate_id"].toString().toStdString();
-      const auto original = result->sources->lookup(digest, candidate, [&] {
-        return am::import::job_source_names(row.source.toStdU16String(), digest);
+      name = result->sources->lookup(digest, candidate, [&] {
+        return am::import::job_source_names(row.params["plan_path"].toString().toStdU16String(), digest);
       });
-      if (!original.isEmpty()) row.title = row.source = original;
     }
+    if (record.type == "import.asset" && name.isEmpty())
+      name = result->assets.titles.value(asset, result->assets.originals.value(asset));
+    if (record.type == "export.asset" && record.parent_id)
+      name = result->assets.originals.value(asset, result->assets.titles.value(asset));
+    if (!name.isEmpty()) row.title = row.source = name;
     result->order.append(id);
   }
   return result;

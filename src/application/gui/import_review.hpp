@@ -47,6 +47,9 @@ class ImportReview final : public QWidget {
   void reset(Draft, ImportIndex);
   void clearPlan();
   int remaining() const;
+  int questions() const { return questionCount; }
+  bool starting() const { return !startingRun.isEmpty(); }
+  QString startError() const { return queueError; }
   bool busy() const { return editing; }
   void stopLookup() { lookupStop.request_stop(); }
 
@@ -124,7 +127,8 @@ class ImportReview final : public QWidget {
   void arrange();
   void grouping();
   bool rebuilding = false;
-  int readyCount = 0, askCount = 0;
+  int readyCount = 0, askCount = 0, questionCount = 0;
+  QString startingRun, queueError;
   QPushButton  *undo, *skipExact, *accept, *skip, *confirm, *choose, *include, *exclude, *expand;
   QAbstractButton* stats[5];
   QLabel* total;

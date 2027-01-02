@@ -365,7 +365,7 @@ void FileDrag::finish(const std::shared_ptr<Batch>& request) {
   image.fill(palette().base().color());
   {
     QPainter painter(&image);
-    painter.setPen(palette().highlight().color());
+    painter.setPen(rules::accent(palette()));
     painter.drawRect(QRect(QPoint(),logical).adjusted(0,0,-1,-1));
     icons::get(icons::Name::FileType).paint(&painter,rules::gap,rules::gap,icons::side,icons::side);
     painter.setPen(palette().text().color());

@@ -9,6 +9,7 @@
 #include <QFrame>
 #include <QPainter>
 #include "import_review.hpp"
+#include "job_center.hpp"
 #include <QMessageBox>
 #include "translations.hpp"
 #include "am/application/import_service.hpp"
@@ -132,6 +133,11 @@ ImportDialog::ImportDialog(MainWindow* owner) : QDialog(owner), window(owner) {
   paths->setTextElideMode(Qt::ElideMiddle);
   form->addWidget(paths, 1);
   auto update = [this, drop] {
+    if (!failure.isEmpty()) {
+      failure.clear();
+      report({});
+      showActivity();
+    }
     const bool any = paths->count() > 0;
     paths->setVisible(any);
     drop->setMinimumHeight((any ? 5 : 10) * fontMetrics().height());
@@ -196,13 +202,14 @@ ImportDialog::ImportDialog(MainWindow* owner) : QDialog(owner), window(owner) {
   font.setBold(true);
   stage->setFont(font);
   layout->addWidget(stage);
-  auto* bar = new QProgressBar(scanning);
+  bar = new QProgressBar(scanning);
+  bar->setObjectName("scanProgress");
   bar->setRange(0, 0);
   bar->setAccessibleName(tr("Scanning sources"));
   layout->addWidget(bar);
-  auto* count = plain({}, scanning);
-  count->setObjectName("scanCount");
-  layout->addWidget(count);
+  fileCount = plain({}, scanning);
+  fileCount->setObjectName("scanCount");
+  layout->addWidget(fileCount);
   location = plain({}, scanning);
   layout->addWidget(location);
   layout->addWidget(plain(tr("Your files stay where they are. You can close this window and keep working."), scanning));
@@ -212,30 +219,8 @@ ImportDialog::ImportDialog(MainWindow* owner) : QDialog(owner), window(owner) {
   cancel = new QPushButton(tr("Cancel"), scanning);
   cancel->setObjectName("cancelScan");
   line->addWidget(cancel, 0, Qt::AlignTop);
-  connect(cancel, &QPushButton::clicked, this, [this] {
-    stop.request_stop();
-    cancel->setEnabled(false);
-    stage->setText(tr("Stopping…"));
-  });
-  // Sample the most recent callback instead of posting an event for each file.
-  connect(&progressTimer, &QTimer::timeout, this, [this, count] {
-    if (stop.stop_requested()) return;
-    imp::ScanProgress p;
-    { std::lock_guard lock(mutex); p = progress; }
-    QString operation;
-    switch (p.stage) {
-      case imp::ScanStage::walk: operation = tr("Reading folders"); break;
-      case imp::ScanStage::archives: operation = tr("Reading archives"); break;
-      case imp::ScanStage::hashes: operation = tr("Computing hashes"); break;
-      case imp::ScanStage::matching: operation = tr("Checking library matches"); break;
-    }
-    stage->setText(operation);
-    count->setText(p.files == 1 ? tr("1 file found") : tr("%1 files found").arg(p.files));
-    showActivity();
-    const auto path = QDir::toNativeSeparators(QString::fromStdString(imp::describe_source_path(p.current).at("path").get<std::string>()));
-    location->setToolTip(path.toHtmlEscaped());
-    location->setText(rules::elideMiddle(path, location->font(), location->width()));
-  });
+  connect(cancel, &QPushButton::clicked, this, &ImportDialog::cancelScan);
+  connect(&progressTimer, &QTimer::timeout, this, &ImportDialog::showActivity);
   // The main window shows that a scan or a plan is waiting while this window is out of sight.
   activity = new QToolButton;
   activity->setObjectName("importActivity");
@@ -278,21 +263,98 @@ ImportDialog::~ImportDialog() {
 void ImportDialog::report(const QString& text) {
   notice->setText(text);
   notice->setVisible(!text.isEmpty());
-  // Callers report before or after changing the page.
-  QTimer::singleShot(0, this, &ImportDialog::showActivity);
+}
+void ImportDialog::failScan(const QString& message) {
+  failure = message;
+  report(message);
+  showActivity();
+}
+void ImportDialog::cancelScan() {
+  if (pages->currentWidget() != scanning || !stop.request_stop()) return;
+  progressTimer.stop();
+  cancel->setEnabled(false);
+  showActivity();
+}
+void ImportDialog::showEvent(QShowEvent* event) {
+  QDialog::showEvent(event);
+  if (unseenEmpty && !isMinimized()) {
+    unseenEmpty = false;
+    showActivity();
+  }
 }
 void ImportDialog::showActivity() {
+  ImportActivity state;
   QString text;
-  if (pages->currentWidget() == scanning) text = tr("Import · %1").arg(stage->text());
-  else if (const int count = pages->currentWidget() == review ? review->remaining() : 0)
-    text = tr("Import plan · %1 remaining").arg(count);
+  if (pages->currentWidget() == scanning) {
+    imp::ScanProgress p;
+    { std::lock_guard lock(mutex); p = progress; }
+    QString operation;
+    switch (p.stage) {
+      case imp::ScanStage::walk: operation = tr("Reading folders"); break;
+      case imp::ScanStage::archives: operation = tr("Reading archives"); break;
+      case imp::ScanStage::hashes: operation = tr("Computing hashes"); break;
+      case imp::ScanStage::matching: operation = tr("Checking library matches"); break;
+    }
+    state.title = tr("Preparing import");
+    state.cancellable = !stop.stop_requested();
+    state.action = tr("Show");
+    if (!state.cancellable) operation = tr("Stopping…");
+    state.details = operation;
+    stage->setText(operation);
+    const auto files = p.files == 1 ? tr("1 file found") : tr("%1 files found").arg(p.files);
+    fileCount->setText(state.cancellable ? files : QString{});
+    if (state.cancellable) state.details += " · " + files;
+    if (state.cancellable && p.stage == imp::ScanStage::hashes && p.hash_total && *p.hash_total) {
+      state.percent = p.hashed_bytes == *p.hash_total ? 100 :
+          std::min(99, int(100.0 * double(p.hashed_bytes) / double(*p.hash_total)));
+      bar->setRange(0, 100);
+      bar->setValue(state.percent);
+    } else bar->setRange(0, 0);
+    const auto path = p.current.empty() ? QString{} :
+        QDir::toNativeSeparators(QString::fromStdString(imp::describe_source_path(p.current).at("path").get<std::string>()));
+    location->setToolTip(path.toHtmlEscaped());
+    location->setText(rules::elideMiddle(path, location->font(), location->width()));
+    text = tr("Import · %1").arg(operation);
+    state.hint = tr("Closing the application stops this scan. It will not resume.");
+  } else if (pages->currentWidget() == review) {
+    const int remaining = review->remaining();
+    const int questions = review->questions();
+    if (remaining || unseenEmpty || !review->startError().isEmpty()) {
+      state.title = tr("Import plan is ready");
+      state.action = tr("Review");
+      state.hint = tr("Decisions for unsubmitted assets are lost when you close the application.");
+      if (remaining) {
+        state.details = remaining == 1 ? tr("1 asset remaining") : tr("%1 assets remaining").arg(remaining);
+        state.details += " · " + (questions == 1 ? tr("1 question") : tr("%1 questions").arg(questions));
+        text = tr("Import plan · %1 remaining").arg(remaining);
+      } else {
+        state.details = tr("Nothing to import");
+        text = tr("Import · %1").arg(state.details);
+      }
+      if (!review->startError().isEmpty()) {
+        state.details = review->startError();
+        text = tr("Import · Could not start jobs");
+      }
+    } else if (review->starting()) {
+      state.title = tr("Preparing import");
+      state.details = tr("Starting jobs…");
+      state.action = tr("Show");
+      text = tr("Import · %1").arg(state.details);
+    }
+  } else if (!failure.isEmpty()) {
+    state.title = tr("Import scan failed");
+    state.details = failure;
+    state.action = tr("Show");
+    text = tr("Import · Scan failed");
+  }
   activity->setText(text);
   activity->setVisible(!text.isEmpty());
+  window->jobsWindow->setImportActivity(state);
 }
 void ImportDialog::addSources(const QStringList& list) {
   if (list.isEmpty() || pages->currentWidget() == scanning) return;
   if (pages->currentWidget() == review && !newScan()) return;
-  report({});
+  if (failure.isEmpty()) report({});  // A failed scan keeps its reason until the list changes.
   for (const auto& path : list) {
     if (!paths->findItems(path, Qt::MatchFixedString | Qt::MatchCaseSensitive).isEmpty()) continue;
     auto* item = new QListWidgetItem(path, paths);
@@ -345,9 +407,10 @@ bool ImportDialog::eventFilter(QObject* watched, QEvent* event) {
   return QDialog::eventFilter(watched, event);
 }
 void ImportDialog::start() {
+  failure.clear();
   imp::ScanRequest request;
   const auto settings = app::load_import_profile(profile->currentData().toString().toStdString());
-  if (!settings) return report(guiMessage(settings.error()));
+  if (!settings) return failScan(guiMessage(settings.error()));
   request.profile = *settings;
   request.library = window->libraryPath.toStdU16String();
   for (int i = 0; i < paths->count(); ++i) request.roots.emplace_back(paths->item(i)->text().toStdU16String());
@@ -357,11 +420,9 @@ void ImportDialog::start() {
   request.on_progress = [this](const auto& p) { std::lock_guard lock(mutex); progress = p; };
   if (window->options.configureImport) window->options.configureImport(request);
   progress = {};
-  stage->setText(tr("Reading folders"));
   location->clear();
   report({});
   cancel->setEnabled(true);
-  scanning->findChild<QLabel*>("scanCount")->clear();
   pages->setCurrentWidget(scanning);
   cancel->setFocus();
   progressTimer.start(100);
@@ -377,11 +438,14 @@ void ImportDialog::start() {
       progressTimer.stop();
       if (!result || stop.stop_requested()) {
         pages->setCurrentWidget(sources);
-        report(stop.stop_requested() ? tr("Scan cancelled.") : guiMessage(result.error()));
+        if (!stop.stop_requested()) return failScan(guiMessage(result.error()));
+        report(tr("Scan cancelled."));
+        showActivity();
         return;
       }
       pages->setCurrentWidget(review);
       review->reset(std::move(*result), std::move(index));
+      unseenEmpty = !review->remaining() && (!isVisible() || isMinimized());
       auto* tree = review->findChild<QTreeWidget*>("sourceTree");
       tree->setFocus();
       showActivity();
@@ -404,11 +468,13 @@ bool ImportDialog::discard(bool replace) {
 bool ImportDialog::newScan() {
   if (review->busy() || !discard(true)) return false;
   planSize = size();
+  unseenEmpty = false;
   review->clearPlan();
   report({});
   paths->clear();
   scan->setEnabled(false);
   pages->setCurrentWidget(sources);
+  showActivity();
   return true;
 }
 bool ImportDialog::allowClose() {

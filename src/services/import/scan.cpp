@@ -210,6 +210,7 @@ struct Scanner {
   bool incomplete = false, limited = false;
   std::set<std::string> ready_limits;
   ScanProgress progress;
+  std::chrono::steady_clock::time_point last_hash_update{};
   ExclusionEngine exclusions;
   std::vector<std::string> rules;
   std::shared_ptr<archive::ZipInputJob> zip_job;
@@ -303,6 +304,18 @@ struct Scanner {
         total+=count;
         const auto bytes=std::as_bytes(std::span(buffer.data(),count));
         take(hash_state.update(bytes));
+        if (progress.hash_total && request.on_progress) {
+          auto& done = progress.hashed_bytes;
+          if (count > *progress.hash_total - done) progress.hash_total.reset();
+          else done += count;
+          const auto now = std::chrono::steady_clock::now();
+          // Hypothesis: match the GUI sampling interval, even for very large files.
+          if (!progress.hash_total || done == *progress.hash_total ||
+              now - last_hash_update >= std::chrono::milliseconds(100)) {
+            last_hash_update = now;
+            report(ScanStage::hashes, n.actual);
+          }
+        }
         if (image) take(image->write(bytes));
       }
       n.value["sha256"] = hex(take(hash_state.finish()));
@@ -408,7 +421,9 @@ struct Scanner {
       if (!line.empty() && !parse_line()) discard();
     }
   }
-  void walk() {
+  void walk(bool defer_files) {
+    std::vector<std::size_t> files;
+    if (defer_files) progress.hash_total = 0;
     struct Pending {
       fs::path actual, relative;
       std::size_t root;
@@ -484,7 +499,13 @@ struct Scanner {
               n.value["size"] = std::to_string(*info.size);
               if (info.cloud_placeholder)
                 unavailable(n, error("am.import.cloud_placeholder", {}, Errc::incomplete), "cloud_placeholder");
-              else
+              else if (defer_files) {
+                files.push_back(nodes.size());
+                if (progress.hash_total) {
+                  if (*info.size > UINT64_MAX - *progress.hash_total) progress.hash_total.reset();
+                  else *progress.hash_total += *info.size;
+                }
+              } else
                 file(n);
               ++progress.files;
             } else if (info.kind == paths::NodeKind::directory) {
@@ -541,6 +562,26 @@ struct Scanner {
         if (request.research && request.research->lookup)
           for (auto i = ri; i < resolved.size(); ++i) roots[i]["_lookup_truncated"] = true;
         break;
+      }
+    }
+    // Drafts with hashing: process the same nodes in DFS order, without another
+    // traversal or a second file open. Keep root failures fatal as in the walk.
+    if (progress.hash_total == 0) progress.hash_total.reset();
+    for (auto index : files) {
+      auto& node = nodes[index];
+      auto failed = [&](const Error& e) {
+        if (e.code == Errc::cancelled) throw e;
+        if (node.relative.empty()) throw error("am.import.root_unavailable", {}, e.code).caused_by(e);
+        progress.hash_total.reset();
+        report(ScanStage::walk, node.actual.parent_path());
+        unavailable(node, e);
+      };
+      try {
+        file(node);
+      } catch (const Error& e) {
+        failed(e);
+      } catch (const std::exception&) {
+        failed(error("am.import.node_unavailable", {}, Errc::io_error));
       }
     }
     std::sort(nodes.begin(), nodes.end(), [](const auto& a, const auto& b) {
@@ -1034,7 +1075,7 @@ Result<SourceInventory> detail::inventory(const ScanRequest& request, DraftScan*
     } end{scanner, request, start};
     AM_LOG(info, "import", "import.scan.started", "Import scan started",
            {{"profile", request.profile.settings["id"].get<std::string>()}});
-    scanner.walk();
+    scanner.walk(draft && request.hash_inputs);
     scanner.volumes();
     auto candidates = scanner.candidates(draft);
     end.candidates = candidates.size();

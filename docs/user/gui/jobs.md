@@ -4,9 +4,17 @@ A clock means queued, a play symbol means running and a pause symbol means pause
 
 [Creating an Asset and changing files](files.md#new-asset) run as jobs. Cancel during **Checking files…** to stop before queueing. Once queued, use Jobs. **Technical Details…** lists the source files.
 
-Open **View → Panels → Jobs** to toggle the panel. Choose **Jobs → Show Pending Decisions** or press **Ctrl+J** to bring it into view. The panel is as tall as its rows. Drag its upper border to limit the height. The dock lists questions first, followed by running jobs and the queue. Click the progress text on the status bar to return here. Right-click a job for the actions available in its current state. Hover over a shortened title to read it in full.
+Open **View → Panels → Jobs** to toggle the panel. Choose **Jobs → Show Pending Decisions** or press **Ctrl+J** to bring it into view. The panel is as tall as its rows. Drag its upper border to limit the height. Below any import scan, the dock lists questions first, followed by running jobs and the queue. Click the progress text on the status bar to return here. Right-click a job for the actions available in its current state. Hover over a shortened title to read it in full.
 
 Choose **Answer…** for a question. Use **Pause** on a running job or **Resume** on a paused job. **Details…** opens the job in Job Center. Choose **Open Job Center…** in the panel title to see finished jobs. The panel shrinks to one line when idle and grows with its rows when work resumes. When the dock says **No active jobs**, you can still review history.
+
+## Preparing an import
+
+**Preparing import** appears above the jobs in the panel and above **All** and **Active** in Job Center, even when you search. **Show** returns to the [import window](import.md#choose-sources). **Cancel** stops the scan and keeps your source list. While **Stopping…** is visible, wait for the list to return.
+
+**Review** opens the plan. The counts show remaining assets and unresolved questions. One asset can have several questions. If the scan fails, **Show** opens the source list with the reason. Change the list or scan again.
+
+Closing the import window lets scanning continue. Closing the application ends the scan and loses unsubmitted decisions. Only submitted jobs count toward the job totals, appear in History or offer job controls.
 
 ## Job Center
 

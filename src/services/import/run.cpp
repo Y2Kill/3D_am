@@ -1134,13 +1134,20 @@ Result<std::map<std::string, std::string>> job_source_names(const fs::path& file
     // Repeating the schema checks on a large plan takes many seconds.
     const auto content = bytes(file);
     if (hash(content) != sha) throw error("am.import.run.plan_changed", {}, Errc::conflict);
-    const auto plan = J::parse(content);
+    return job_source_names(ImportPlan{J::parse(content)});
+  });
+}
+Result<std::map<std::string, std::string>> job_source_names(const ImportPlan& source) {
+  using Names = std::map<std::string, std::string>;
+  return guard<Names>([&]() -> Result<Names> {
+    const auto& plan = source.value;
     std::map<std::string_view, const std::string*> nodes;
     for (const auto& node : plan.at("nodes"))
       nodes.emplace(node.at("id").get_ref<const std::string&>(), &node.at("name").get_ref<const std::string&>());
     Names names;
     for (const auto& candidate : plan.at("candidates")) {
-      // One source file is recognized by its name. A folder is not: its first file is often a photo.
+      // A directory with a single file (even an archive) keeps its editable title.
+      const bool folder = candidate.contains("directories") && !candidate.at("directories").empty();
       std::string name;
       std::size_t objects = 0;
       for (const auto& input : candidate.at("inputs"))
@@ -1148,7 +1155,7 @@ Result<std::map<std::string, std::string>> job_source_names(const fs::path& file
           if (++objects == 1 && object.contains("node"))
             name = *nodes.at(object.at("node").get_ref<const std::string&>());
       names.emplace(candidate.at("id").get<std::string>(),
-                    name.empty() || objects > 1 ? candidate.at("title_hint").get<std::string>() : name);
+                    folder || name.empty() || objects > 1 ? candidate.at("title_hint").get<std::string>() : name);
     }
     return names;
   });

@@ -13,6 +13,7 @@
 #include "am/foundation/uuid.hpp"
 #include "am/services/catalog/indexer.hpp"
 #include "am/services/import/run.hpp"
+#include "am/services/import/draft.hpp"
 #include "am/storage/asset_zip/sha256.hpp"
 #include "am/storage/asset_zip/reader.hpp"
 #include "log_test_sink.hpp"
@@ -380,6 +381,69 @@ TEST(ImportScan, StatOpenHeaderAndDisappearanceFailuresAreLocal) {
   auto p = run(r);
   EXPECT_EQ(node(p, "vanished")["status"], "unavailable");
 }
+TEST(ImportScan, DraftHashBytesAndDeferredFailures) {
+  RecordProperty("req", "SC-1|ADR-0011");
+  const auto root = fresh();
+  write(root / "Folder A" / "part.obj", std::string(200000, 'a'));
+  std::uint64_t total = 200000;
+  for (auto folder : {"7z-split", "rar5-volumes", "7z-solid"}) {
+    for (const auto& entry : fs::directory_iterator(fs::path(AM_ARCHIVE_FIXTURES) / folder)) {
+      write(root / folder / entry.path().filename(), bytes(entry.path()));
+      total += entry.file_size();
+    }
+  }
+  // On Windows the directory timestamp can settle after the last handle closes.
+  const auto fixed = fs::file_time_type::clock::now() - std::chrono::hours(1);
+  for (const auto& entry : fs::recursive_directory_iterator(root)) fs::last_write_time(entry.path(), fixed);
+  fs::last_write_time(root, fixed);
+  auto r = request({root});
+  r.hash_inputs = true;
+  std::uint64_t done = 0;
+  bool partial = false;
+  r.on_progress = [&](const auto& p) {
+    if (p.stage != imp::ScanStage::hashes) return;
+    EXPECT_EQ(p.hash_total, total);
+    EXPECT_GE(p.hashed_bytes, done);
+    done = p.hashed_bytes;
+    partial |= done > 0 && done < total;
+  };
+  auto draft = take(imp::ImportDraft::create(r));
+  EXPECT_TRUE(partial);
+  EXPECT_EQ(done, total);
+  r.on_progress = {};
+  EXPECT_EQ(take(draft.plan()).value, take(imp::scan(r)).value);
+
+  write(root / "missing.obj", "removed");
+  write(root / "unavailable.obj", "unreadable");
+  write(root / "z.obj", "tail");
+  // DrvFS can round a supplied timestamp. Set it the same way in both runs.
+  fs::last_write_time(root / "missing.obj", fixed);
+  fs::last_write_time(root, fixed);
+  r.hooks.before_io = [&](const auto& path, imp::ScanIo op) -> am::Result<void> {
+    if (op == imp::ScanIo::open && path.filename() == "missing.obj") fs::remove(path);
+    if (op == imp::ScanIo::open && path.filename() == "unavailable.obj")
+      return am::Error::make(am::Errc::io_error, "Unavailable");
+    return {};
+  };
+  auto expected = take(imp::scan(r));
+  write(root / "missing.obj", "removed");
+  fs::last_write_time(root / "missing.obj", fixed);
+  fs::last_write_time(root, fixed);
+  bool unknown = false;
+  r.on_progress = [&](const auto& p) {
+    if (p.stage != imp::ScanStage::hashes) return;
+    unknown |= !p.hash_total;
+    if (p.hash_total) {
+      EXPECT_LT(p.hashed_bytes, *p.hash_total);
+    }
+  };
+  auto incomplete = take(imp::ImportDraft::create(r));
+  EXPECT_TRUE(unknown);
+  EXPECT_EQ(take(incomplete.plan()).value, expected.value);
+  EXPECT_EQ(expected.value["scan"]["counts"]["unavailable"], 2);
+  fs::remove_all(root);
+}
+
 TEST(ImportScan, StageProgressAndCancellation) {
   RecordProperty("req", "SC-1|ADR-0055");
   const auto work = fresh(), source = work / "input";

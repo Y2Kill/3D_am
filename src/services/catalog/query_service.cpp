@@ -1596,4 +1596,27 @@ Result<Json> MultiQuery::run(const std::vector<LibraryRef>& refs, const Json& in
     return result;
   });
 }
+Result<std::vector<AssetName>> asset_names(library::Library& library, const std::vector<std::string>& ids) {
+  return guarded<std::vector<AssetName>>([&] {
+    std::vector<AssetName> names;
+    auto* handle = library.database(library::DatabaseKind::index);
+    if (!handle || ids.empty()) return names;
+    auto index = db::Connection::borrow(handle);
+    auto query = take(index.prepare(R"(
+      SELECT a.asset_id,a.title,i.original_name,i.kind,
+        (SELECT count(*) FROM input_objects o WHERE o.asset_id=a.asset_id AND o.volume_index<=0)
+      FROM assets a LEFT JOIN input_objects i ON i.rowid=(
+        SELECT rowid FROM input_objects o WHERE o.asset_id=a.asset_id AND o.volume_index<=0
+        ORDER BY input_id,volume_index,object_id LIMIT 1)
+      WHERE a.asset_id IN (SELECT value FROM json_each(?1)))"));
+    take(query.bind(1, Json(ids).dump()));
+    while (take(query.step()) == db::Step::row) {
+      auto field = [&](int column) { return query.is_null(column) ? std::string{} : take(query.text(column)); };
+      const auto kind = field(3);
+      const auto count = query.integer(4);
+      names.push_back({field(0), field(1), field(2), count, count == 1 && (kind == "archive" || kind == "file")});
+    }
+    return names;
+  });
+}
 }  // namespace am::catalog::query

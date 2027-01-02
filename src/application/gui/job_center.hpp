@@ -12,6 +12,8 @@
 #include "session.hpp"
 
 class MainWindow;
+class ScanRow;
+struct ImportActivity;
 class QDockWidget;
 class QToolButton;
 class QTreeWidget;
@@ -26,7 +28,7 @@ class QVBoxLayout;
 // Stored UTC time as shown to the user.
 QString localTime(const QString& iso, bool full = false);
 struct AssetNames {
-  QMap<QString, QString> labels, originals;
+  QMap<QString, QString> labels, originals, titles;
   QString display(const QString& id) const;
 };
 AssetNames readAssetNames(const std::filesystem::path&, const std::string& library, const QSet<QString>& ids);
@@ -86,6 +88,7 @@ class JobCenter final : public QDialog {
   Q_OBJECT
  public:
   explicit JobCenter(MainWindow*);
+  void setImportActivity(const ImportActivity&);
   void installDock(QDockWidget*);
   void openCenter(QString id = {}, bool questions = false);
   std::shared_ptr<JobSourceNames> sourceNames() const { return rows.sources; }
@@ -117,6 +120,7 @@ class JobCenter final : public QDialog {
  signals:
   void activityChanged();
   void recordsChanged();
+  void queueFailed(const QString& reason);
 
  private:
   friend class FileActions;
@@ -139,6 +143,9 @@ class JobCenter final : public QDialog {
   void updateClear();
   void clearFinished();
   JobSnapshot rows;
+  // GUI submissions can emit events before the serial plan reader catches up.
+  QMap<QString, QMap<QString, QString>> submittedNames;
+  void retainName(JobRow&, const JobRow* previous) const;
   quint64 eventNumber = 0;
   QMap<QString, quint64> lastEvent;
   QString blocked;
@@ -152,6 +159,8 @@ class JobCenter final : public QDialog {
   QLabel* emptyTable;
   QLineEdit* search;
   QTreeWidget* tree;
+  ScanRow *centerScan, *dockScan = nullptr;
+  void showScan();
   QTreeWidget* dockList = nullptr;
   QLabel *empty = nullptr, *dockNotice = nullptr;
   QToolButton* running = nullptr;

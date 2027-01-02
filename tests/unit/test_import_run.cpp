@@ -383,7 +383,7 @@ TEST_F(ImportRun, OneRunParsesItsPlanOnce) {
   const auto q = enqueue();
   std::set<std::string> names;
   for (const auto& [id, name] : take(imp::job_source_names(fs::absolute(plan_file), q.plan_sha256))) names.insert(name);
-  EXPECT_EQ(names, (std::set<std::string>{"four", "one.stl", "three.stl", "two.stl"}));
+  EXPECT_EQ(names, (std::set<std::string>{"four", "one", "three", "two"}));
   std::atomic_int parsed = 0;
   imp::RunHooks hooks;
   hooks.on_plan_parsed = [&] { ++parsed; };
@@ -392,6 +392,23 @@ TEST_F(ImportRun, OneRunParsesItsPlanOnce) {
   EXPECT_EQ(take(catalog->indexer().count()), 4);
   clean();
 }
+TEST(ImportPlanRead, NamesFollowPlanBoundaries) {
+  RecordProperty("req", "SC-1|K-68");
+  const imp::ImportPlan source_plan{J::parse(R"({
+    "nodes":[{"id":"a","name":"pack.zip"},{"id":"b","name":"part.obj"}],
+    "candidates":[
+      {"id":"folder","directories":["d"],"title_hint":"Folder A","inputs":[{"objects":[{"node":"a"}]}]},
+      {"id":"volume","title_hint":"Set B","inputs":[{"objects":[{"volume_set":"set"}]}]},
+      {"id":"archive","title_hint":"Edited","inputs":[{"objects":[{"node":"a"}]}]},
+      {"id":"single","title_hint":"Edited","inputs":[{"objects":[{"node":"b"}]}]}
+    ]})")};
+  const auto names = take(imp::job_source_names(source_plan));
+  EXPECT_EQ(names.at("folder"), "Folder A");
+  EXPECT_EQ(names.at("volume"), "Set B");
+  EXPECT_EQ(names.at("archive"), "pack.zip");
+  EXPECT_EQ(names.at("single"), "part.obj");
+}
+
 TEST_F(ImportRun, PlanShaProtectsQueuedWorkAndRepeatUsesPersistedIds) {
   RecordProperty("req", "SC-1|K-121|NFR-14.4.3");
   write(source / "part", "payload");

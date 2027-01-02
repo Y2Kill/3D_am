@@ -22,6 +22,13 @@ Result<Json> parse(std::string_view text);
 Result<Json> normalize(const Json& query);
 Result<Json> print(const Json& query);
 
+struct AssetName {
+  std::string id, title, first_source;
+  std::int64_t sources;
+  bool single_file;
+};
+Result<std::vector<AssetName>> asset_names(library::Library&, const std::vector<std::string>& ids);
+
 struct IndexStamp;
 struct Execution {
   std::stop_token stop;

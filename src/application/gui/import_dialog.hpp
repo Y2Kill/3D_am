@@ -14,6 +14,13 @@ class QLabel;
 class QListWidget;
 class QStackedWidget;
 class QToolButton;
+class QProgressBar;
+
+struct ImportActivity {
+  QString title, details, action, hint;
+  bool cancellable = false;
+  int percent = -1;  // -1: busy while cancellable
+};
 
 class ImportDialog final : public QDialog {
   Q_OBJECT
@@ -21,6 +28,7 @@ class ImportDialog final : public QDialog {
   explicit ImportDialog(MainWindow*);
   ~ImportDialog() override;
   bool allowClose();
+  void cancelScan();
   void addSources(const QStringList& paths);
 
  private:
@@ -35,7 +43,12 @@ class ImportDialog final : public QDialog {
   QComboBox* profile;
   QCheckBox* hashes;
   QPushButton *scan, *cancel;
-  QLabel *stage, *location, *notice;
+  QLabel *stage, *location, *notice, *fileCount;
+  QProgressBar* bar;
+  QString failure;
+  bool unseenEmpty = false;
+  void showEvent(QShowEvent*) override;
+  void failScan(const QString&);
   QPointer<QToolButton> activity;
   QThreadPool worker;
   std::stop_source stop;

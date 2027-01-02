@@ -3530,6 +3530,14 @@ Ended %1</translation>
         <source>Wait for the current operation to finish.</source>
         <translation>Wait for the current operation to finish.</translation>
     </message>
+    <message>
+        <source>Import scan progress</source>
+        <translation>Import scan progress</translation>
+    </message>
+    <message>
+        <source>Cancel import scan</source>
+        <translation>Cancel import scan</translation>
+    </message>
 </context>
 <context>
     <name>JobWaitDialog</name>
@@ -10815,6 +10823,66 @@ The original library contained damaged assets.</translation>
     <message>
         <source>Discard Plan</source>
         <translation>Discard Plan</translation>
+    </message>
+    <message>
+        <source>Import · Could not start jobs</source>
+        <translation>Import · Could not start jobs</translation>
+    </message>
+    <message>
+        <source>Starting jobs…</source>
+        <translation>Starting jobs…</translation>
+    </message>
+    <message>
+        <source>Import · Scan failed</source>
+        <translation>Import · Scan failed</translation>
+    </message>
+    <message>
+        <source>Preparing import</source>
+        <translation>Preparing import</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Show</translation>
+    </message>
+    <message>
+        <source>Closing the application stops this scan. It will not resume.</source>
+        <translation>Closing the application stops this scan. It will not resume.</translation>
+    </message>
+    <message>
+        <source>Import plan is ready</source>
+        <translation>Import plan is ready</translation>
+    </message>
+    <message>
+        <source>Review</source>
+        <translation>Review</translation>
+    </message>
+    <message>
+        <source>Decisions for unsubmitted assets are lost when you close the application.</source>
+        <translation>Decisions for unsubmitted assets are lost when you close the application.</translation>
+    </message>
+    <message>
+        <source>1 asset remaining</source>
+        <translation>1 asset remaining</translation>
+    </message>
+    <message>
+        <source>%1 assets remaining</source>
+        <translation>%1 assets remaining</translation>
+    </message>
+    <message>
+        <source>1 question</source>
+        <translation>1 question</translation>
+    </message>
+    <message>
+        <source>%1 questions</source>
+        <translation>%1 questions</translation>
+    </message>
+    <message>
+        <source>Nothing to import</source>
+        <translation>Nothing to import</translation>
+    </message>
+    <message>
+        <source>Import scan failed</source>
+        <translation>Import scan failed</translation>
     </message>
 </context>
 <context>

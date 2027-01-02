@@ -152,6 +152,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"viewer", "gui/viewer.md#asset-viewer"},
     {"separateViewer", "gui/viewer.md#asset-viewer"},
     {"jobs", "gui/jobs.md#jobs"},
+    {"importScanRow", "gui/jobs.md#preparing-an-import"},
     {"jobCenter", "gui/jobs.md#job-center"},
     {"jobMore", "gui/jobs.md#control-work-and-see-results"},
     {"jobFilters", "gui/jobs.md#filter-jobs-and-review-history"},

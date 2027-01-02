@@ -59,7 +59,7 @@ class DropHint final : public QLabel {
   void paintEvent(QPaintEvent*) override {
     QPainter painter(this);
     painter.fillRect(rect(), palette().base());
-    painter.setPen(QPen(palette().highlight(), 2, Qt::DashLine));
+    painter.setPen(QPen(rules::accent(palette()), 2, Qt::DashLine));
     painter.drawRect(rect().adjusted(1, 1, -1, -1));
     painter.setPen(palette().text().color());
     painter.drawText(rect().adjusted(6, 4, -6, -4), Qt::AlignCenter | Qt::TextWordWrap, text());
