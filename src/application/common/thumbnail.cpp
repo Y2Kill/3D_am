@@ -12,6 +12,9 @@
 #include "am/storage/export/prepare.hpp"
 #include "am/storage/fs/publish.hpp"
 #include "preview_digest.hpp"
+#ifdef AM_PROJECT_PICTURES
+#include "project_files.hpp"
+#endif
 
 namespace am::application {
 namespace {
@@ -161,6 +164,12 @@ bool disk_hit(Thumbnail& out, const fs::path& path, int size) {
 }
 }  // namespace
 
+std::string CatalogSession::picture_key(image::Project type, const std::string& sha, int edge) {
+  const char* format = type == image::Project::blender ? "blend" : type == image::Project::lychee ? "lys" :
+                       type == image::Project::gcode ? "gcode" : "3mf";
+  return cache_key(std::string("project-picture-v1:")+format+":"+sha+":"+std::to_string(edge));
+}
+
 bool CatalogSession::load_cached(Thumbnail& out, int size, std::stop_token stop) {
   const auto cached =
       std::find_if(memory_.begin(), memory_.end(), [&](const auto& item) { return item.first == out.key; });
@@ -289,7 +298,7 @@ Result<Thumbnail> CatalogSession::image_file(std::string_view id, std::string_vi
   return read_image(id, file, size, false, stop);
 }
 Result<Thumbnail> CatalogSession::read_image(std::string_view id, std::string_view selected, int size,
-                                             bool thumb, std::stop_token stop) {
+                                             bool thumb, std::stop_token stop, bool gui) {
   try {
     check(stop);
     if (size < 1) return failure(Errc::invalid_argument, "am.query.invalid_value");
@@ -302,11 +311,20 @@ Result<Thumbnail> CatalogSession::read_image(std::string_view id, std::string_vi
     for (const auto& entry : snapshot.archive().entries()) entries.emplace(entry.raw_name, &entry);
     asset_zip::ReadBudget budget{UINT64_MAX};
     Thumbnail out;
+#ifdef AM_PROJECT_PICTURES
+    const auto projects = gui ? take(detail::project_files(snapshot.manifest(),stop)) : detail::ProjectFiles{};
+    out.has_projects = !projects.empty();
+#else
+    (void)gui;
+#endif
     std::string first_key;
     bool unsupported = false, too_large = false, decode_failed = false;
     for (const auto& file : sources.files) {
       check(stop);
       if (!selected.empty() && file.id != selected) continue;
+#ifdef AM_PROJECT_PICTURES
+      if (projects.contains(file.id)) continue;
+#endif
       auto it = entries.find(file.path);
       if (it == entries.end()) return failure(Errc::corrupt_data, "am.features.source_changed");
       const auto& entry = *it->second;

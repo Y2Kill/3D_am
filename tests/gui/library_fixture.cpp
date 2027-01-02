@@ -172,6 +172,43 @@ bool rejectsWrongLibrary(const QString& path) {
 }
 
 #include "../performance/gen_library/plan.hpp"
+#include "../support/project_pictures.hpp"
+
+#ifdef AM_WITH_RENDER3D
+bool projectFixture(const QString& path) {
+  namespace mf = three_mf_test;
+  using namespace pictures_test;
+  try {
+    auto root = std::filesystem::path(path.toStdU16String());
+    perf::take(am::library::Library::init(root));
+    auto writer = perf::take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::take(writer.indexer().rebuild());
+    auto uuid = [] { return am::Uuid::v4().to_string(); };
+    auto package = [](const std::string& data) {
+      return mf::package({{"3D/3dmodel.model",mf::model()},{"Metadata/plate_1.png",data}});
+    };
+    auto corrupt = png();
+    corrupt.back() ^= 1;
+    auto add = [&](int i, std::string title, std::vector<perf::File> files) {
+      auto a = perf::asset({},i);
+      a.files = std::move(files);
+      a.metadata = {{"title",title}};
+      perf::create(writer,a,root/"scratch");
+    };
+    add(0,"A Mixed",{{"desk.3mf",uuid(),package(png(7))},{"none.3mf",uuid(),mf::project(mf::model())},
+        {"stand.lys",uuid(),"project"+png(4)},{"empty.lys",uuid(),"nothing"},
+        {"model.blend1",uuid(),gzip(blend())},{"part.gcode",uuid(),gcode(jpeg(),1,"thumbnail_JPG")},
+        {"front.png",uuid(),png(8)},{"old.blend",uuid(),"BLENDER17-5000000"},
+        {"back.png",uuid(),png(9)}});
+    add(1,"B Plate",{{"plate.3mf",uuid(),package(png(6))}});
+    add(2,"C Missing",{{"bare.3mf",uuid(),mf::project(mf::model())}});
+    add(3,"D Damaged",{{"bad.3mf",uuid(),package(corrupt)}});
+    add(4,"E Project",{{"first.lys",uuid(),png(5)+"tail"}});
+    return true;
+  } catch (...) { return false; }
+}
+#endif
+
 
 QString textFixture(const QString& path, const QString& fixtures, bool other, bool damage) {
   try {
@@ -190,6 +227,7 @@ QString textFixture(const QString& path, const QString& fixtures, bool other, bo
                    {"front.jpg",uuid(),std::string(std::istreambuf_iterator<char>(image),{})},
                    {"LICENSE.MD",uuid(),"# License\n<b>plain</b> [link](https://example.invalid/)"},
                    {"assembly.pdf",uuid(),"manual"},{"demo.mp4",uuid(),"video"},{"helmet.lys",uuid(),"project"},
+                   {"saved.lys",uuid(),pictures_test::png()},
                    {"example.url",uuid(),"link"},{"broken.jpg",uuid(),"not a picture"}};
     perf::create(writer,mixed,root / "scratch");
     auto text = perf::asset({},1);
@@ -396,6 +434,8 @@ static bool populateViewer(const QString& path, const QString& fixtures, bool in
           a.files.push_back({"README.txt",uuid(),"Oak chair\n\nAssembly\n  Attach the seat to the frame.\n  Tighten the four screws."});
           a.files.push_back({"LICENSE.md",uuid(),"For personal use."});
           a.files.push_back({"assembly.pdf",uuid(),"Synthetic manual"});
+          a.files.push_back({"chair.lys",uuid(),"project"+studioView(i,true,"PNG")});
+          a.files.push_back({"draft.lys",uuid(),"project"});
         }
       }
       if (shapes) {

@@ -15,6 +15,12 @@ target_compile_definitions(am_processing PRIVATE AM_IMAGES_ENABLED=$<BOOL:${AM_W
 set_source_files_properties(image/image.cpp PROPERTIES COMPILE_OPTIONS
   "$<$<CXX_COMPILER_ID:MSVC>:/fp:strict>;$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 if(AM_WITH_IMAGES)
+  if(AM_WITH_CONTAINER)
+    find_package(zlib-ng CONFIG REQUIRED)
+    target_link_libraries(am_processing PRIVATE zlib-ng::zlib)
+    target_sources(am_processing PRIVATE image/project.cpp)
+    target_compile_definitions(am_processing PRIVATE AM_PROJECT_PICTURES)
+  endif()
   find_package(Stb REQUIRED)
   find_package(WebP CONFIG REQUIRED)
   target_include_directories(am_processing SYSTEM PRIVATE ${Stb_INCLUDE_DIR})

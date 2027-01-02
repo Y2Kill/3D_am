@@ -107,6 +107,7 @@ class Inspector final : public QObject {
     Mode primary;
     // One file may supply more than one kind of preview.
     QList<Mode> modes;
+    bool project = false;
   };
   static Viewers viewersFor(const nlohmann::json&);
   QList<Viewers> viewers;
@@ -118,6 +119,12 @@ class Inspector final : public QObject {
   void selectPreview(int);
   void resetPreview();
   void showText(int);
+  void showProject(int);
+  int projectIndex = -1;
+  bool inheritPicture = false;
+  QLabel* projectCaption = nullptr;
+  QPointer<AssetListModel> foregroundPicture;
+  void releasePicture();
   void stepText(int);
   void showReason(QString, bool offerOpen);
   QWidget *modes, *textControls, *reasonPanel;
@@ -178,7 +185,7 @@ class Inspector final : public QObject {
   QString coverId() const;
   void arrangeProperties();
   void showImage(QString);
-  void showFile(int);
+  void showFile(int, bool picture = false);
   int fileIndex(const QTreeWidgetItem* item) const;
   QTreeWidgetItem* fileItem(int index) const;
   int picturePosition(int fileIndex) const;

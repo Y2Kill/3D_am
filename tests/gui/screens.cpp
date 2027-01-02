@@ -1073,6 +1073,18 @@ struct Tour {
     QTRY_VERIFY2_WITH_TIMEOUT(reader->toPlainText().startsWith("Oak chair"),
                               qPrintable(viewInspector->heading->text()+" "+reader->toPlainText()),90000);
     visit(viewer,"viewer","text");
+    auto* picture = viewerFiles->findItems("chair.lys",Qt::MatchExactly).value(0);
+    auto* emptyProject = viewerFiles->findItems("draft.lys",Qt::MatchExactly).value(0);
+    QVERIFY(picture && emptyProject);
+    viewerFiles->setCurrentItem(picture);
+    auto* caption = viewer->findChild<QLabel*>("projectCaption");
+    auto* explanation = viewer->findChild<QLabel*>("previewReason");
+    QTRY_VERIFY2_WITH_TIMEOUT(caption && caption->isVisible(),qPrintable(explanation->text()),90000);
+    visit(viewer,"viewer","project picture");
+    viewerFiles->setCurrentItem(emptyProject);
+    QTRY_VERIFY2_WITH_TIMEOUT(explanation->text() == "No picture is saved in this project.",
+                              qPrintable(explanation->text()),90000);
+    visit(viewer,"viewer","project without picture");
     auto* pdf = viewerFiles->findItems("assembly.pdf",Qt::MatchExactly).value(0);
     QVERIFY(pdf);
     viewerFiles->setCurrentItem(pdf);

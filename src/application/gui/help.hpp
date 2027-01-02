@@ -127,6 +127,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"modelPanel", "gui/preview.md#view-a-model"},
     {"modelUp", "gui/preview.md#choose-the-up-axis"},
 #endif
+    {"projectCaption", "gui/preview.md#project-pictures"},
     {"textReader", "gui/preview.md#read-text"},
     {"textControls", "gui/preview.md#read-text"},
     {"modeText", "gui/preview.md#read-text"},

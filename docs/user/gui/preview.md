@@ -10,9 +10,17 @@ Double-click the image or model, or press **Enter** in the catalog, to open the 
 
 Use **Previous image** and **Next image** below the picture, or press **Left** and **Right** with focus in Preview. The buttons follow the order in [Files](files.md), skip other file types and stop at the first and last images. Pick an [original file name](files.md#original-names) in the list to jump directly to an image. These controls reset the Files filter to **All** and select the same file.
 
+## Project pictures
+
+Select a Lychee (.lys), Blender (.blend or .blend1) or G-code (.gcode) file in **Files** to see the picture saved by its creator, if available. For 3MF, select the file and switch from **3D** to **2D** to see the slicer's picture. If the 3MF has no usable picture and the Asset has regular images, **2D** returns to the last image you viewed or the first available image.
+
+The caption **Picture saved in** identifies the project. The list adds the selected project after the regular images and removes it when you select a different file. For 3MF, use **3D** to return to the model. A saved picture may show just one plate or an earlier state. It stays in the thumbnail cache at up to 512 pixels on the long edge. **Set as Cover** is unavailable for this picture.
+
+Some projects have no picture. Others use unsupported formats, including Blender 5 headers and Zstandard compression. For large projects, reading the entire file can take time. Select another file to cancel. When a picture cannot be shown, use **Open** to try the project in another application. Safe mode disables external opening.
+
 ## Read text
 
-Choose **Text** or select a text file in [Files](files.md). Preview reads TXT, Markdown and files named README, LICENSE or COPYING without an extension. If there are no pictures or viewable models, the first text opens automatically. Use the arrows or list below the text to switch files.
+Choose **Text** or select a text file in [Files](files.md). Preview reads TXT, Markdown and files named README, LICENSE or COPYING without an extension. When you first select an Asset with no regular images or viewable models, Preview tries the first supported project in file order. If there is no such project, the first text opens automatically. Use the arrows or list below the text to switch files.
 
 Text wraps to fit the panel. Select text with the mouse or **Shift** and the arrow keys. Press **Ctrl+A** to select all and **Ctrl+C** to copy. The viewer is read-only. It shows Markdown and HTML as plain text and does not follow links.
 

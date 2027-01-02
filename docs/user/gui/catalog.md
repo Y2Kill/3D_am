@@ -18,7 +18,9 @@ Use **Size** next to **Sort** to choose Small, Medium or Large. A custom size ap
 
 The thumbnail size sets the minimum image width. Cards share spare space across each row. If a single card cannot fit, its picture shrinks without changing the saved size.
 
-The catalog uses a picture whenever it can display one. Otherwise it looks for STL files first, then PLY, then OBJ and finally 3MF. It tries the largest file of the first format it finds. For 3MF it renders the model and ignores any picture embedded in the project. If that model cannot be shown, the catalog skips the thumbnail. You can still select another model in [Files](files.md). A **3D** badge on a card identifies a model thumbnail. The same image appears in the optional Thumbnail column in Table. Hover over **i** on a card for details, including why a damaged or oversized model was skipped.
+The catalog tries the Asset's images first. If none can be shown, it looks for a [picture saved in a project](preview.md#project-pictures) in up to eight of the largest supported files. Only visible cards and rows request these pictures. A 3MF card can show a slicer's picture even if the catalog previously rendered that model.
+
+If it finds no usable picture within the preview limits, the catalog looks for STL files first, then PLY, then OBJ and finally 3MF. It renders the largest file of the first format it finds. Safe mode skips rendering. If that model cannot be shown, the catalog skips the thumbnail. You can still select another model in [Files](files.md). A **3D** badge on a card identifies a model thumbnail. The same image appears in the optional Thumbnail column in Table. Hover over **i** on a card for details, including why a damaged or oversized model was skipped.
 
 Model thumbnails use the [saved up axis](preview.md#choose-the-up-axis), or Z if none is saved. Changing the view in Preview affects the thumbnail only when you save the orientation. A thumbnail leaves the Asset and its Cover unchanged.
 

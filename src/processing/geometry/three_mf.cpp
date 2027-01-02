@@ -3,6 +3,7 @@
 #include <cmath>
 #include <exception>
 #include <map>
+#include <set>
 #include <utility>
 #include <expat_config.h>
 #include <expat.h>
@@ -215,6 +216,7 @@ class Xml {
       : target(&b), budget_(b), stop_(stop), part_(part), root_(root), prefixes_(&b) {}
 
   String target;
+  std::vector<std::string>* thumbnails = nullptr;
   void read(const PartStream& stream) {
     XmlMemory memory(budget_);
     const XML_Memory_Handling_Suite allocator{XmlMemory::allocate,XmlMemory::resize,XmlMemory::release};
@@ -346,6 +348,18 @@ class Xml {
       if (!depth_) {
         if (tag != "Relationships") errors.invalid();
         return rels;
+      }
+      if (thumbnails) {
+        constexpr Text thumbnail = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";
+        if (parent == rels && tag == "Relationship" && a.get("Type") == thumbnail &&
+            a.get("TargetMode","Internal") == "Internal" && thumbnails->size() < image::PictureLimits::candidates) {
+          try {
+            thumbnails->emplace_back(path(a.get("Target"),budget_));
+          } catch (const Error& error) {
+            if (error.code != Errc::corrupt_data) throw;
+          }
+        }
+        return ignore;
       }
       if (parent == rels && tag == "Relationship" && a.get("Type") == model_type) {
         if (!target.empty() || a.get("TargetMode","Internal") != "Internal") errors.invalid();
@@ -502,6 +516,99 @@ class Assembly {
   }
 };
 }  // namespace
+
+#ifdef AM_PROJECT_PICTURES
+Result<image::Reduced> picture_3mf(const OpenPart& open, std::span<const std::string_view> names,
+                                    image::Limits bounds, std::stop_token stop) {
+  using P = image::PictureLimits;
+  try {
+    errors.check(stop);
+    std::vector<std::string> targets;
+    auto rels = open("_rels/.rels");
+    if (rels) {
+      Budget budget(P::encoded,errors);
+      Xml document(budget,stop,nullptr,true);
+      document.thumbnails = &targets;
+      document.read(*rels);
+    } else if (rels.error().code != Errc::not_found) throw rels.error();
+
+    // Keep the lowest numbered plates even when a package contains many more.
+    using Rank = std::pair<int,std::uint32_t>;
+    std::set<std::pair<Rank,std::string>> ranked;
+    for (auto name : names) {
+      errors.check(stop);
+      if (name.size() > 64) continue;  // Fixed names or a decimal plate number.
+      std::string key(name);
+      std::transform(key.begin(),key.end(),key.begin(),lower);
+      Rank rank{1,0};
+      if (key != "metadata/thumbnail.png") {
+        Text rest(key);
+        constexpr Text prefix = "metadata/plate_";
+        if (!rest.starts_with(prefix)) continue;
+        rest.remove_prefix(prefix.size());
+        const auto r = std::from_chars(rest.data(),rest.data()+rest.size(),rank.second);
+        if (r.ec != std::errc{}) continue;
+        rest.remove_prefix(static_cast<std::size_t>(r.ptr-rest.data()));
+        if (rest != ".png" && rest != "_small.png") continue;
+        rank.first = rest == ".png" ? 0 : 2;
+      }
+      ranked.emplace(rank,key);
+      if (ranked.size() > P::candidates) ranked.erase(std::prev(ranked.end()));
+    }
+    for (const auto& entry : ranked) {
+      errors.check(stop);
+      if (targets.size() == P::candidates) break;
+      const auto& name = entry.second;
+      if (std::find(targets.begin(),targets.end(),name) == targets.end()) targets.push_back(name);
+    }
+    image::Reduced result{{},"no_image"};
+    auto left = P::total;
+    std::vector<std::uint8_t> block(P::block);
+    for (const auto& name : targets) {
+      errors.check(stop);
+      auto part = open(name);
+      if (!part) {
+        if (part.error().code != Errc::not_found) throw part.error();
+        result.reason = "decode_failed";
+        continue;
+      }
+      std::vector<std::uint8_t> data;
+      for (;;) {
+        errors.check(stop);
+        auto n = (*part)(block);
+        if (!n) throw n.error();
+        if (!*n) break;
+        if (*n > block.size()) errors.invalid();
+        if (*n > left) errors.limit();
+        left -= *n;
+        if (*n > P::encoded-data.size()) {
+          result.reason = "too_large";
+          data.clear();
+          break;
+        }
+        data.insert(data.end(),block.data(),block.data()+*n);
+      }
+      if (data.empty()) {
+        if (result.reason == "no_image") result.reason = "decode_failed";
+        continue;
+      }
+      auto decoded = image::encoded_picture(data,bounds,stop);
+      if (!decoded) return decoded.error();
+      if (decoded->reason.empty()) return decoded;
+      result.reason = decoded->reason;
+    }
+    return result;
+  } catch (const Error& error) {
+    if (error.code == Errc::corrupt_data) return image::Reduced{{},"decode_failed"};
+    if (error.ctx.operation == "model.limit") return image::Reduced{{},"too_large"};
+    return error;
+  } catch (const std::bad_alloc&) {
+    return Error::make(Errc::resource_exhausted,"3MF allocation failed").id("am.model.too_large");
+  } catch (...) {
+    return Error::make(Errc::io_error,"3MF picture read failed").id("am.io_error");
+  }
+}
+#endif
 
 Result<Mesh> read_3mf(const OpenPart& open, const ModelLimits& limits, std::stop_token stop) {
   try {

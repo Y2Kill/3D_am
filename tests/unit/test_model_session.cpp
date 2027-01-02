@@ -11,6 +11,7 @@
 #include "../performance/gen_library/plan.hpp"
 #include "../support/scratch.hpp"
 #include "../support/three_mf.hpp"
+#include "../support/project_pictures.hpp"
 #include "am/application/catalog_session.hpp"
 #include "am/foundation/uuid.hpp"
 #include "am/storage/asset_zip/writer.hpp"
@@ -67,6 +68,112 @@ TEST_F(ModelSession, ThumbnailLimitsDoNotReduceViewLimits) {
 }
 
 #ifdef AM_TEST_MODEL_IMAGES
+TEST_F(ModelSession, ProjectPictureCacheAndOldRender) {
+  RecordProperty("req","ADR-0018|ADR-0062|ADR-0068");
+  namespace mf = three_mf_test;
+  auto mixed = perf::asset({},1);
+  auto plain = perf::asset({},2);
+  const auto plate = mf::package({{"3D/3dmodel.model",mf::model()},
+      {"Metadata/plate_1.png",pictures_test::png(6)},{"Metadata/plate_3.png",pictures_test::png(7)},
+      {"_rels/.rels",pictures_test::relationships("/Metadata/plate_3.png")}});
+  mixed.files = {{"project.3mf",uuid(),plate}};
+  plain.files = {{"largest.lys",uuid(),std::string(300,'-')},{"example.BLEND1",uuid(),pictures_test::blend()},
+                 {"sample.gcode",uuid(),pictures_test::gcode(pictures_test::png())}};
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::create(writer,mixed,root/"scratch");
+    perf::create(writer,plain,root/"scratch");
+  }
+  CatalogOptions options;
+  options.disk_cache = false;
+  auto session = take(CatalogSession::open(root,options));
+  auto cache = am::application::make_project_cache();
+  const auto before = bytes(root/"assets"/mixed.id.substr(34)/(mixed.id+".zip"));
+  auto missing = take(session.gui_thumbnail(mixed.id,256,{}));
+  ASSERT_TRUE(missing.has_projects && missing.reason == "no_image");
+  const auto& manifest = missing.manifest_sha256;
+  auto model = take(session.model_thumbnail(mixed.id,manifest,256));
+  ASSERT_TRUE(model);
+  am::image::Raster pixels{256,256,std::vector<std::byte>(256*256*4,std::byte{0xff})};
+  auto old = take(session.store_model_thumbnail(*model,pixels));
+  auto result = take(session.project_picture({library,mixed.id},{},manifest,256,*cache));
+  ASSERT_TRUE(result.reason.empty()) << result.reason;
+  EXPECT_EQ(result.pixels.width,7);
+  EXPECT_NE(result.key,old.key);
+  EXPECT_TRUE(take(session.model_thumbnail(mixed.id,manifest,256))->cached.cache_hit);
+  auto fresh = take(CatalogSession::open(root,options));
+  auto manual = take(fresh.project_picture({library,mixed.id},mixed.files[0].id,manifest,512,*cache));
+  EXPECT_TRUE(manual.cache_hit);
+  EXPECT_EQ(manual.pixels.width,7);
+  EXPECT_FALSE(fresh.project_picture({library,mixed.id},{},"old",512,*cache));
+  EXPECT_FALSE(fresh.project_picture({"wrong",mixed.id},{},manifest,512,*cache));
+  EXPECT_EQ(before,bytes(root/"assets"/mixed.id.substr(34)/(mixed.id+".zip")));
+  EXPECT_FALSE(fs::exists(root/".am/cache/thumbs") && !fs::is_empty(root/".am/cache/thumbs"));
+  auto hash = take(fresh.gui_thumbnail(plain.id,256,{})).manifest_sha256;
+  auto select = [&](const std::string& id) {
+    return take(fresh.project_picture({library,plain.id},id,hash,512,*cache));
+  };
+  EXPECT_EQ(select({}).file_id,plain.files[1].id);
+  EXPECT_TRUE(select(plain.files[0].id).cache_hit);
+  EXPECT_EQ(select(plain.files[2].id).pixels.width,3);
+  std::stop_source cancel;
+  cancel.request_stop();
+  EXPECT_FALSE(fresh.project_picture({library,mixed.id},{},manifest,512,*cache,cancel.get_token()));
+  auto disk = take(CatalogSession::open(root));
+  auto disk_cache = am::application::make_project_cache();
+  EXPECT_EQ(take(disk.project_picture({library,mixed.id},{},manifest,512,*disk_cache)).pixels.width,7);
+  if (fs::exists(root/".am/cache/thumbs")) {
+    auto again = take(CatalogSession::open(root));
+    auto other = am::application::make_project_cache();
+    EXPECT_TRUE(take(again.project_picture({library,mixed.id},{},manifest,512,*other)).cache_hit);
+  }
+}
+
+TEST_F(ModelSession, ProjectPictureSelectionAndUpdatedDigest) {
+  RecordProperty("req","ADR-0018|ADR-0062");
+  auto projects = perf::asset({},9);
+  projects.files.clear();
+  for (std::size_t i = 0; i < am::image::PictureLimits::projects; ++i)
+    projects.files.push_back({std::to_string(i)+".lys",uuid(),std::string(300+i,'x')});
+  projects.files.push_back({"last.lys",uuid(),pictures_test::png(4)});
+  const am::repository::AssetRef target{library,projects.id};
+  const auto& first = projects.files.front().id;
+  auto cache = am::application::make_project_cache();
+  CatalogOptions options;
+  options.disk_cache = false;
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::create(writer,projects,root/"scratch");
+  }
+  std::string previous;
+  {
+    auto session = take(CatalogSession::open(root,options));
+    previous = take(session.gui_thumbnail(projects.id,256,{})).manifest_sha256;
+    EXPECT_EQ(take(session.project_picture(target,{},previous,256,*cache)).reason,"no_image");
+    EXPECT_TRUE(take(session.project_picture(target,first,previous,512,*cache)).cache_hit);
+    auto last = take(session.project_picture(target,projects.files.back().id,previous,512,*cache));
+    EXPECT_EQ(last.pixels.width,4);
+  }
+  {
+    auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
+    const auto path = root/"scratch"/"new-picture.lys";
+    perf::write(path,std::string(400,'-')+pictures_test::png(11));
+    am::repository::ChangeRequest change;
+    change.ref = target;
+    change.expected_rev = 1;
+    change.ops.push_back(am::repository::ReplaceFileContent{first,path});
+    take(writer.change(change));
+  }
+  auto fresh = take(CatalogSession::open(root,options));
+  auto current = take(fresh.gui_thumbnail(projects.id,256,{})).manifest_sha256;
+  ASSERT_NE(current,previous);
+  EXPECT_FALSE(fresh.project_picture(target,first,previous,512,*cache));
+  auto card = take(fresh.project_picture(target,{},current,256,*cache));
+  ASSERT_EQ(card.file_id,first);
+  EXPECT_EQ(card.pixels.width,11);
+  EXPECT_TRUE(take(fresh.project_picture(target,first,current,512,*cache)).cache_hit);
+}
+
 TEST_F(ModelSession, ModelThumbnailIdentityAndAxis) {
   RecordProperty("req", "K-61|K-66");
   auto s = take(CatalogSession::open(root));
@@ -362,7 +469,11 @@ TEST_F(ModelSession, ThreeMfStoredAndDeflatedVerifiedBeforeParsing) {
   namespace mf = three_mf_test;
   namespace az = am::asset_zip;
   auto a = perf::asset({},8);
-  auto data = mf::project(mf::model());
+  auto data = mf::package({{"_rels/.rels",mf::rels("/3D/3dmodel.model")},{"3D/3dmodel.model",mf::model()},
+                           {"Metadata/plate_1.png",pictures_test::png(8)}});
+#ifdef AM_TEST_MODEL_IMAGES
+  auto warm = am::application::make_project_cache();
+#endif
   a.files = {{"part.3mf",uuid(),data}};
   {
     auto writer = take(am::catalog::Catalog::open(root,perf::options(true)));
@@ -372,7 +483,26 @@ TEST_F(ModelSession, ThreeMfStoredAndDeflatedVerifiedBeforeParsing) {
   const auto path = root / "assets" / a.id.substr(34) / (a.id + ".zip");
   for (int i=0; i<3; ++i) {
     {
-      auto s = take(CatalogSession::open(root));
+      CatalogOptions options;
+      options.disk_cache = false;
+      auto s = take(CatalogSession::open(root,options));
+#ifdef AM_TEST_MODEL_IMAGES
+      const auto manifest = take(s.gui_thumbnail(a.id,256,{})).manifest_sha256;
+      auto cold = am::application::make_project_cache();
+      auto cached = take(s.project_picture(target,a.files[0].id,manifest,512,*warm));
+      EXPECT_EQ(cached.cache_hit,i != 0);
+      EXPECT_EQ(cached.pixels.width,8);
+      auto other = take(CatalogSession::open(root,options));
+      auto picture = other.project_picture(target,a.files[0].id,manifest,512,*cold);
+      if (i == 2) {
+        ASSERT_FALSE(picture);
+        EXPECT_EQ(picture.error().message_id,"am.model.source_changed");
+        EXPECT_FALSE(other.project_picture(target,a.files[0].id,manifest,512,*cold));
+      } else {
+        ASSERT_TRUE(picture);
+        EXPECT_EQ(picture->pixels.width,8);
+      }
+#endif
       auto result = s.model_file(target,a.files[0].id);
       if (i == 2) {
         ASSERT_FALSE(result);

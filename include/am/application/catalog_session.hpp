@@ -15,7 +15,7 @@
 #ifdef AM_WITH_RENDER3D
 #include "am/processing/geometry/model.hpp"
 #endif
-#include "am/processing/image/thumbnail.hpp"
+#include "am/processing/image/project.hpp"
 #include "am/services/catalog/query.hpp"
 #include "am/storage/library/library.hpp"
 
@@ -41,7 +41,11 @@ struct Thumbnail {
   std::vector<std::byte> webp;
   // Identity used when continuing the search after exhausting image candidates.
   std::string manifest_sha256;
+  bool has_projects = false;
 };
+
+class ProjectCache;
+std::shared_ptr<ProjectCache> make_project_cache();
 
 #ifdef AM_WITH_RENDER3D
 struct ModelThumbnail {
@@ -70,6 +74,14 @@ class CatalogSession {
   }
   Result<Document> view(const std::vector<std::string>& ids, std::stop_token = {});
   Result<Thumbnail> thumbnail(std::string_view asset_id, int size, std::stop_token = {});
+  Result<Thumbnail> gui_thumbnail(std::string_view id, int edge, std::stop_token stop) {
+    return read_image(id,{},edge,true,stop,true);
+  }
+#ifdef AM_PROJECT_PICTURES
+  // Empty file selects the bounded automatic search for one visible card.
+  Result<Thumbnail> project_picture(const repository::AssetRef&, std::string_view file,
+      std::string_view manifest, int edge, ProjectCache&, std::stop_token = {});
+#endif
   Result<Document> details(const std::string& id, std::stop_token = {});
   Result<catalog::query::ModelSources> model_sources(std::string_view id, std::stop_token stop = {}) {
     return reader_.model_sources(id, {stop, {}});
@@ -97,7 +109,8 @@ class CatalogSession {
  private:
   bool load_cached(Thumbnail&, int, std::stop_token);
   void encode_and_cache(Thumbnail&, const image::Raster&, int, std::stop_token);
-  Result<Thumbnail> read_image(std::string_view, std::string_view, int, bool, std::stop_token);
+  static std::string picture_key(image::Project, const std::string& sha, int edge);
+  Result<Thumbnail> read_image(std::string_view, std::string_view, int, bool, std::stop_token, bool gui = false);
   CatalogSession(library::Library lib, catalog::query::Service reader, CatalogOptions options)
       : library_(std::move(lib)), reader_(std::move(reader)), options_(options) {}
   library::Library library_;

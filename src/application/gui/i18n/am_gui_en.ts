@@ -2227,6 +2227,26 @@ Status: %6</translation>
         <translation>No built-in viewer for this file type.</translation>
     </message>
     <message>
+        <source>Loading…</source>
+        <translation>Loading…</translation>
+    </message>
+    <message>
+        <source>No picture is saved in this project.</source>
+        <translation>No picture is saved in this project.</translation>
+    </message>
+    <message>
+        <source>This project exceeds the picture preview limits.</source>
+        <translation>This project exceeds the picture preview limits.</translation>
+    </message>
+    <message>
+        <source>This project&apos;s picture cannot be read.</source>
+        <translation>This project&apos;s picture cannot be read.</translation>
+    </message>
+    <message>
+        <source>Picture saved in %1</source>
+        <translation>Picture saved in %1</translation>
+    </message>
+    <message>
         <source>From folder name · not confirmed</source>
         <translation>From folder name · not confirmed</translation>
     </message>

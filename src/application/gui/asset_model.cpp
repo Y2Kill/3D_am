@@ -161,10 +161,12 @@ struct AssetListModel::Readers {
   quint64 viewEpoch = 0;
   std::map<std::string, query::OpenPolicy::Reader> viewed;
   Queue pages, counts, info, views, thumbs{4};  // Hypothesis from T-087.
-#ifdef AM_WITH_RENDER3D
   Queue modelWork;
   quint64 modelEpoch = 0;
+#ifdef AM_WITH_RENDER3D
   bool modelDisk = false;
+#else
+  bool modelDisk = true;
 #endif
   explicit Readers(bool readOnly) : safe(readOnly) {}
 
@@ -176,12 +178,10 @@ struct AssetListModel::Readers {
     const bool multi = !model->activeQuery.is_null() && model->activeQuery.value("scope", "library") == "all";
     const bool foreign = !source.isEmpty() && source != model->libraryId;
     bool disk = !safe && !foreign;
-#ifdef AM_WITH_RENDER3D
     if (&queue == &modelWork) {
       connectionEpoch = modelEpoch;
       disk = disk && modelDisk;
     }
-#endif
     auto root = model->path;
     if (foreign) {
       for (const auto& ref : model->sources.refs)
@@ -403,7 +403,6 @@ QString AssetRow::summary() const {
       .arg(title, formats, QLocale().toString(files), sizeText(), localTime(created), state.join(", "));
 }
 
-#ifdef AM_WITH_RENDER3D
 struct AssetListModel::Models {
   int first = 0, last = -1, active = -1;
   bool drawing = false, unavailable = false;
@@ -411,13 +410,13 @@ struct AssetListModel::Models {
   QSet<const QObject*> foreground;
   QHash<QString, QString> refusals;
 };
-#endif
 
 AssetListModel::AssetListModel(bool safe, QObject* parent)
     : QAbstractTableModel(parent), readers(std::make_unique<Readers>(safe)),
       images(64 * 1024) {  // Hypothesis: 64 MiB in KiB, including a minimum cost for misses.
-#ifdef AM_WITH_RENDER3D
-  if (!safe) models = std::make_unique<Models>();
+  models = std::make_unique<Models>();
+#ifdef AM_PROJECT_PICTURES
+  projectCache = am::application::make_project_cache();
 #endif
 }
 AssetListModel::~AssetListModel() {
@@ -425,9 +424,7 @@ AssetListModel::~AssetListModel() {
   queryStop.request_stop();
   viewStop.request_stop();
   for (auto& request : pending) request.request_stop();
-#ifdef AM_WITH_RENDER3D
   cancelModel();
-#endif
   readers.reset();
 }
 int AssetListModel::rowCount(const QModelIndex& p) const { return p.isValid() ? 0 : loaded() - staged; }
@@ -498,18 +495,14 @@ void AssetListModel::start(const QString& root, const QString& library, const QS
   queryStop.request_stop();
   viewStop.request_stop();
   for (auto& request : pending) request.request_stop();
-#ifdef AM_WITH_RENDER3D
   if (models) {
     cancelModel();
     models->last = -1;
   }
-#endif
   if (structure.is_null() || path != root || libraryId != library) readers->libraryEpoch = generation;
   if (readers->libraryEpoch == generation || readers->viewed != sources.handles) {
     readers->viewEpoch = generation;
-#ifdef AM_WITH_RENDER3D
     readers->modelWork.reset(++readers->modelEpoch);
-#endif
     readers->viewed = sources.handles;
   }
   readers->thumbs.reset(readers->viewEpoch);
@@ -673,9 +666,7 @@ void AssetListModel::invalidateFiles(const QString& library, const QString& asse
     const auto& item = rows[n];
     if (item.library != library || item.id != asset) continue;
     if (pending.contains(n)) pending.take(n).request_stop();
-#ifdef AM_WITH_RENDER3D
     if (models && models->active == n) cancelModel();
-#endif
     for (int edge : {pixels, 256, 512}) images.remove(item.identity() + QString::number(edge));
     extra.remove(n);
     requested.remove(n);
@@ -693,7 +684,6 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
     it = pending.erase(it);
   }
   readers->thumbs.prune();
-#ifdef AM_WITH_RENDER3D
   if (models) {
     if (pixels != edge || !edge || models->active < first || models->active > last) cancelModel();
     for (int i = first; edge && i <= last; ++i) {
@@ -704,7 +694,6 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
     models->first = first;
     models->last = edge ? last : -1;
   }
-#endif
   pixels = edge;
   for (int n = first; n <= end; ++n) {
     if (pending.contains(n) || images.contains(rows[n].identity() + QString::number(edge))) continue;
@@ -714,15 +703,18 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
     auto finish = [this, n](const Cover& result) {
       pending.remove(n);
       publishCover(n, result);
-#ifdef AM_WITH_RENDER3D
       nextModel();
-#endif
     };
     readers->run(this, readers->thumbs, "thumbnail", token,
       [id, edge, safe = readers->safe](Session& s, std::stop_token stop) {
-        auto result = take(s.thumbnail(id.toStdString(), edge, stop));
+        auto result = take(s.gui_thumbnail(id.toStdString(), edge, stop));
         if (result.reason.empty()) return asCover(result, Cover::Image);
         Cover missing{{}, reason(result.reason)};
+        if (result.has_projects) {
+          missing.kind = Cover::PendingProject;
+          missing.manifest = std::move(result.manifest_sha256);
+          return missing;
+        }
 #ifdef AM_WITH_RENDER3D
         if (!safe && (result.reason == "no_image" || result.reason == "unsupported" ||
                       result.reason == "too_large" || result.reason == "decode_failed")) {
@@ -735,9 +727,7 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
         return missing;
       }, finish, [finish](QString error, bool) { finish(Cover{{}, error, false, Cover::Retry}); }, rows[n].library);
   }
-#ifdef AM_WITH_RENDER3D
   nextModel();
-#endif
   QSet<int> needed;
   if (tags) for (int n = first; n <= last; ++n) needed.insert(n);
   if (current >= 0 && current < rowCount()) needed.insert(current);
@@ -774,14 +764,13 @@ void AssetListModel::visible(int first, int last, int edge, bool tags, int curre
 void AssetListModel::publishCover(int n, const Cover& result) {
   const auto key = rows[n].identity() + QString::number(pixels);
   images.insert(key, new CachedCover(result, imageBytes), 1 + result.image.sizeInBytes() / 1024);
-  if (result.kind == Cover::PendingModel) return;
+  if (result.kind == Cover::PendingModel || result.kind == Cover::PendingProject) return;
   emit dataChanged(index(n, Title), index(n, Title),
                    {Qt::DecorationRole, Qt::ToolTipRole, Qt::AccessibleTextRole, Qt::AccessibleDescriptionRole});
   emit dataChanged(index(n, Thumbnail), index(n, Thumbnail), {Qt::DecorationRole, Qt::AccessibleDescriptionRole});
   emit coverReady(n);
 }
 
-#ifdef AM_WITH_RENDER3D
 void AssetListModel::cancelModel() {
   if (!models || models->active < 0) return;
   models->stop.request_stop();
@@ -821,7 +810,7 @@ void AssetListModel::nextModel() {
     if (pending.contains(i)) return;  // Visible pictures take priority.
     if (n != -1) continue;
     const auto* c = images.object(rows[i].identity() + QString::number(pixels));
-    if (c && c->kind == Cover::PendingModel) n = i;
+    if (c && (c->kind == Cover::PendingModel || c->kind == Cover::PendingProject)) n = i;
   }
   if (n < 0) return;
   const auto* candidate = cover(n);
@@ -830,6 +819,25 @@ void AssetListModel::nextModel() {
   models->stop = {};
   const auto token = models->stop.get_token();
   auto retry = [this](const QString& error, bool) { finishModel({{}, error, false, Cover::Retry}); };
+#ifdef AM_PROJECT_PICTURES
+  if (candidate->kind == Cover::PendingProject) {
+    readers->run(this, readers->modelWork, "projectPicture", token,
+      [id = item.id.toStdString(), manifest = candidate->manifest, edge = pixels,
+       cache = projectCache](Session& session, std::stop_token stop) {
+        return take(session.project_picture({session.library_id(),id},{},manifest,edge,*cache,stop));
+      }, [this, original = *candidate](const auto& picture) {
+        auto missing = original;
+        if (picture.reason.empty()) return finishModel(asCover(picture,Cover::Image));
+        missing.kind = Cover::Image;
+#ifdef AM_WITH_RENDER3D
+        if (!readers->safe) missing.kind = Cover::PendingModel;
+#endif
+        finishModel(missing);
+      }, retry, item.library);
+    return;
+  }
+#endif
+#ifdef AM_WITH_RENDER3D
   readers->run(this, readers->modelWork, "modelSource", token,
     [id = item.id.toStdString(), manifest = candidate->manifest, edge = pixels](Session& s, std::stop_token stop) {
       return take(s.model_thumbnail(id, manifest, edge, stop));
@@ -877,8 +885,13 @@ void AssetListModel::nextModel() {
           retry(guiMessage(read.error), false);
         }, retry, library);
     }, retry, item.library);
+#else
+  (void)token;
+  (void)retry;
+#endif
 }
 
+#ifdef AM_WITH_RENDER3D
 void AssetListModel::renderModel(std::shared_ptr<const am::application::ModelThumbnail> source, model::Scene mesh) {
   auto& backend = thumbnailRenderer ? *thumbnailRenderer : model::renderer();
   const auto token = models->stop.get_token();

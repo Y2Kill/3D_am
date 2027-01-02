@@ -33,4 +33,6 @@ Both viewer windows show [original names](files.md#original-names) in the file a
 
 In the image pane, use **Previous image**, **Next image** or the list below the picture. With focus in this pane, **Left** and **Right** step through images of the current Asset. They skip other files and stop at either end. As in [Preview](preview.md#browse-images), choosing an image resets the Files filter and selects the file. These controls also work in a separate viewer window.
 
-Choose **Set as Cover** above the picture. With the default [write setting](diagnostics.md#write-changes), moving to another Asset or closing the viewer writes the draft in the background.
+A [project picture](preview.md#project-pictures) has a caption below the image. For 3MF, use **2D** to see the saved plate picture and **3D** to return to the model. Both viewer windows keep the selected view when they open.
+
+For a regular image, choose **Set as Cover** above the picture. With the default [write setting](diagnostics.md#write-changes), moving to another Asset or closing the viewer writes the draft in the background.

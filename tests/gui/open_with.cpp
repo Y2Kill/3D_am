@@ -621,7 +621,16 @@ void checkCopies(QString scenario) {
     emit files->itemDoubleClicked(files->currentItem(),0);
     files->setCurrentItem(named(pane,file));
     QCOMPARE(files->currentItem()->text(0),file);
-    emit files->itemDoubleClicked(files->currentItem(),0);
+    const auto pos = files->visualItemRect(files->currentItem()).center();
+    QTest::mouseClick(files->viewport(),Qt::LeftButton,{},pos);
+    QTest::mouseDClick(files->viewport(),Qt::LeftButton,{},pos);
+#ifdef AM_PROJECT_PICTURES
+    auto* launch = pane->preview->findChild<QPushButton*>("previewOpen");
+    auto* reason = pane->preview->findChild<QLabel*>("previewReason");
+    QTRY_VERIFY2_WITH_TIMEOUT(launch->isVisible() && launch->isEnabled(),qPrintable(reason->text()),90000);
+    QVERIFY(copyPath().isEmpty());
+    QTest::mouseClick(launch,Qt::LeftButton);
+#endif
   } else QTest::keyClick(files,Qt::Key_O,Qt::ControlModifier|Qt::ShiftModifier);
   QTRY_VERIFY_WITH_TIMEOUT(!copyPath().isEmpty(),90000);
   const auto path = copyPath();

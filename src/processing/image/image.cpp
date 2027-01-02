@@ -7,7 +7,7 @@
 #include <limits>
 #include <memory>
 
-#include "am/processing/image/thumbnail.hpp"
+#include "am/processing/image/project.hpp"
 #include "dct_basis.hpp"
 #if AM_IMAGES_ENABLED
 #define STBI_ONLY_JPEG
@@ -230,6 +230,17 @@ Result<Features> resample(std::span<const std::byte> src, int w, int h, Raster& 
   return Features{};
 }
 }  // namespace
+
+Result<Raster> fit_picture(const Raster& src, int edge, std::stop_token stop) {
+  try {
+    if (edge <= 0 || src.width <= 0 || src.height <= 0 ||
+        std::uint64_t(src.width) * src.height * 4 != src.rgba.size()) return invalid_image();
+    Raster result;
+    auto status = resample(src.rgba,src.width,src.height,result,edge,stop);
+    if (!status) return status.error();
+    return result;
+  } catch (...) { return failure(); }
+}
 
 Result<Features> decode(std::span<const std::byte> bytes, Limits limits) {
   return decode_pixels(bytes, limits, hash_rgba);

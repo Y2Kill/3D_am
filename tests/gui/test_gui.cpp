@@ -68,6 +68,7 @@ void checkCopies(QString scenario);
 #include <cstdint>
 bool thumbnailGrid(const QString&, std::uint32_t);
 bool thumbnailFixture(const QString&, const QString&);
+bool projectFixture(const QString&);
 bool surfaceFixture(const QString&, bool obj, bool threeMf);
 #include <QWindow>
 struct Frames final : model::Renderer {
@@ -1637,12 +1638,16 @@ private slots:
     chooseRow(catalog,catalog->model->row(0).title == "Workshop helmet" ? 0 : 1);
     auto* notesPane = catalog->inspector;
     auto* reader = notesPane->preview->findChild<QPlainTextEdit*>("textReader");
-    QTRY_COMPARE_WITH_TIMEOUT(notesPane->files->topLevelItemCount(),9,waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(notesPane->files->topLevelItemCount(),10,waitMs);
     notesPane->files->setCurrentItem(notesPane->files->findItems("README.txt",Qt::MatchExactly).value(0));
     QTRY_VERIFY2_WITH_TIMEOUT(!reader->toPlainText().isEmpty(),qPrintable(notesPane->heading->text()),waitMs);
     check("textReader",reader);
     check("modeText",notesPane->preview->findChild<QToolButton*>("modeText"));
     check("textControls",notesPane->preview->findChild<QComboBox*>("texts"));
+    notesPane->files->setCurrentItem(notesPane->files->findItems("saved.lys",Qt::MatchExactly).value(0));
+    auto* savedCaption = notesPane->preview->findChild<QLabel*>("projectCaption");
+    QTRY_VERIFY2_WITH_TIMEOUT(savedCaption->isVisible(),qPrintable(notesPane->heading->text()),waitMs);
+    check("projectCaption",savedCaption);
     notesPane->files->setCurrentItem(notesPane->files->findItems("assembly.pdf",Qt::MatchExactly).value(0));
     check("previewOpen",notesPane->preview->findChild<QPushButton*>("previewOpen"));
     const auto emptyLib = dir.filePath("empty");
@@ -10259,6 +10264,147 @@ private slots:
   }
 
 #ifdef AM_WITH_RENDER3D
+  void projectViews() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT")+"/project-XXXXXX");
+    QVERIFY(dir.isValid());
+    auto options = startup(dir.path());
+    options.initialLibrary = dir.filePath("library");
+    QVERIFY(projectFixture(options.initialLibrary));
+    Frames frames;
+    MainWindow w(options);
+    auto* c = w.findChild<Catalog*>();
+    auto* pane = c->inspector;
+    auto* panel = pane->preview->findChild<ModelPanel*>();
+    panel->view->useRenderer(&frames);
+    c->model->thumbnailRenderer = &frames;
+    w.resize(1240,880);
+    w.show();
+    QTRY_VERIFY2_WITH_TIMEOUT(c->model->rowCount() == 5,qPrintable(w.windowTitle()),waitMs);
+    c->setSort(AssetListModel::Title,Qt::AscendingOrder);
+    QTRY_VERIFY2_WITH_TIMEOUT(c->model->rowCount()==5 && c->model->row(0).title=="A Mixed",
+                              qPrintable(QString::number(c->model->rowCount())),waitMs);
+    chooseRow(c,0);
+    auto* preview = pane->preview;
+    auto* list = preview->findChild<QComboBox*>("pictures");
+    auto* two = preview->findChild<QToolButton*>("mode2D");
+    auto* three = preview->findChild<QToolButton*>("mode3D");
+    auto* caption = preview->findChild<QLabel*>("projectCaption");
+    auto* why = preview->findChild<QLabel*>("previewReason");
+    auto* open = preview->findChild<QPushButton*>("previewOpen");
+    auto* cover = preview->findChild<QPushButton*>("setCover");
+    auto state = [&] { return pane->heading->text()+" "+list->currentText()+" "+caption->accessibleName()+
+        " "+why->text()+" "+panel->findChild<QLabel*>("modelStatus")->text(); };
+    auto choose = [&](QString name) {
+      auto* item = pane->files->findItems(name,Qt::MatchExactly).value(0);
+      QVERIFY2(item,qPrintable(state()));
+      pane->files->setCurrentItem(item);
+    };
+    QTRY_VERIFY2_WITH_TIMEOUT(list->count()==2 && two->isChecked(),qPrintable(state()),waitMs);
+    for (const char* name : {"model.blend1","part.gcode","stand.lys"}) {
+      choose(name);
+      QTRY_VERIFY2_WITH_TIMEOUT(caption->isVisible() && caption->accessibleName()==QString("Picture saved in ")+name,
+                                qPrintable(state()),waitMs);
+      QCOMPARE(list->accessibleDescription(),"3 of 3");
+      QVERIFY(!cover->isVisible() && !open->isVisible());
+      QVERIFY(two->isChecked());
+    }
+    w.activateWindow();
+    list->setFocus();
+    QTRY_VERIFY2_WITH_TIMEOUT(list->hasFocus(),qPrintable(state()),waitMs);
+    QTest::keyClick(list,Qt::Key_Left);
+    QTRY_VERIFY2_WITH_TIMEOUT(list->count()==2 && list->currentText()=="back.png" && cover->isVisible(),
+                              qPrintable(state()),waitMs);
+    choose("none.3mf");
+    QTRY_VERIFY2_WITH_TIMEOUT(three->isChecked() && panel->view->scene(),qPrintable(state()),waitMs);
+    QTest::mouseClick(two,Qt::LeftButton);
+    QTRY_VERIFY2_WITH_TIMEOUT(two->isChecked() && list->currentText()=="back.png",qPrintable(state()),waitMs);
+    choose("desk.3mf");
+    QTRY_VERIFY2_WITH_TIMEOUT(three->isChecked() && panel->view->scene(),qPrintable(state()),waitMs);
+    const auto scene = panel->view->scene();
+    QTest::mouseClick(two,Qt::LeftButton);
+    QTRY_VERIFY2_WITH_TIMEOUT(caption->isVisible() && list->currentText()=="desk.3mf",qPrintable(state()),waitMs);
+    for (bool separate : {false,true}) {
+      pane->open(separate);
+      auto host = separate ? pane->separate : pane->viewer;
+      QVERIFY(host);
+      auto* label = host->findChild<QLabel*>("projectCaption");
+      QTRY_VERIFY2_WITH_TIMEOUT(label->isVisible() && label->text()=="Picture saved in desk.3mf",
+                                qPrintable(label->text()+" "+state()),waitMs);
+      auto* selector = host->findChild<QComboBox*>("pictures");
+      selector->setFocus();
+      QTest::keyClick(selector,Qt::Key_Left);
+      QTRY_VERIFY2_WITH_TIMEOUT(selector->currentText()=="back.png",qPrintable(selector->currentText()),waitMs);
+      QTest::keyClick(selector,Qt::Key_Escape);
+      QTRY_VERIFY2_WITH_TIMEOUT(!host,qPrintable(state()),waitMs);
+    }
+    QTest::mouseClick(three,Qt::LeftButton);
+    QTRY_VERIFY2_WITH_TIMEOUT(three->isChecked() && panel->view->scene()==scene,qPrintable(state()),waitMs);
+    choose("old.blend");
+    QTRY_VERIFY2_WITH_TIMEOUT(open->isVisible() && why->text()=="This project's picture cannot be read.",
+                              qPrintable(state()),waitMs);
+    choose("empty.lys");
+    QTRY_VERIFY2_WITH_TIMEOUT(open->isVisible() && why->text()=="No picture is saved in this project.",
+                              qPrintable(state()),waitMs);
+    QVERIFY(!two->isChecked() && !three->isChecked() && !caption->isVisible() && !list->isVisible());
+    choose("stand.lys");
+    choose("front.png");
+    QTRY_VERIFY2_WITH_TIMEOUT(two->isChecked() && list->currentText()=="front.png" && !caption->isVisible(),
+                              qPrintable(state()),waitMs);
+    chooseRow(c,4);
+    QTRY_VERIFY2_WITH_TIMEOUT(caption->isVisible() && list->currentText()=="first.lys",qPrintable(state()),waitMs);
+    auto* jobs = w.findChild<JobCenter*>();
+    QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),waitMs);
+  }
+
+  void projectCards() {
+    QTemporaryDir dir(qEnvironmentVariable("AM_VIEWER_ROOT")+"/cards-XXXXXX");
+    auto lib = dir.filePath("library");
+    QVERIFY(dir.isValid() && projectFixture(lib));
+    auto session = am::application::CatalogSession::open(lib.toStdU16String());
+    QVERIFY(session);
+    auto id = QString::fromStdString(session->library_id());
+    Frames frames;
+    for (bool safe : {false,true}) {
+      std::atomic_int starts{0};
+      AssetListModel model(safe,nullptr);
+      model.thumbnailRenderer = &frames;
+      model.modelCacheWritable(!safe);
+      model.beforeRead = [&](QString kind,std::stop_token) { if (kind=="projectPicture") ++starts; };
+      model.start(lib,id,"title","asc");
+      QTRY_VERIFY2_WITH_TIMEOUT(model.rowCount()==5,qPrintable(QString::number(model.rowCount())),waitMs);
+      auto state = [&] {
+        QString summary = QString("starts %1 draws %2").arg(starts.load()).arg(frames.thumbnails);
+        for (int i=0;i<5;++i) if (auto* cover = model.cover(i))
+          summary += QString(" %1 %2 %3").arg(i).arg(cover->kind).arg(cover->reason);
+        return summary;
+      };
+      model.visible(0,0,256,false,-1);
+      QTRY_VERIFY2_WITH_TIMEOUT(model.cover(0) && model.cover(1),qPrintable(state()),waitMs);
+      QCOMPARE(model.cover(1)->kind,Cover::PendingProject);
+      QCOMPARE(starts.load(),0);
+      const int before = frames.thumbnails;
+      model.visible(0,4,256,false,-1);
+      auto done = [&] {
+        for (int i=0;i<5;++i) {
+          auto* item = model.cover(i);
+          if (!item || item->kind==Cover::PendingProject || item->kind==Cover::PendingModel) return false;
+        }
+        return true;
+      };
+      QTRY_VERIFY2_WITH_TIMEOUT(done(),qPrintable(state()),waitMs);
+      QCOMPARE(model.cover(0)->image.width(),9);
+      QCOMPARE(model.cover(1)->image.width(),6);
+      QCOMPARE(model.cover(4)->image.width(),5);
+      QVERIFY(!model.cover(1)->isModel() && !model.cover(4)->isModel());
+      for (auto i : {2,3}) {
+        QCOMPARE(model.cover(i)->isModel(),!safe);
+        QCOMPARE(model.cover(i)->image.isNull(),safe);
+      }
+      if (safe) QCOMPARE(frames.thumbnails,before);
+      QCOMPARE(starts.load(),4);
+    }
+  }
+
   void modelThumbnails() {
     const auto probe = qEnvironmentVariable("AM_THUMBNAIL_PROBE");
     if (!probe.isEmpty()) return measureThumbnails(probe);
@@ -11364,7 +11510,13 @@ private slots:
     };
     QTRY_VERIFY2_WITH_TIMEOUT(image->isChecked(),qPrintable(pane->heading->text()+" "+reason->text()),waitMs);
     QVERIFY(mode->isVisible() && !mode->accessibleName().isEmpty());
-    for (auto name : {"assembly.pdf","demo.mp4","helmet.lys"}) {
+    QVERIFY(item("helmet.lys"));
+    QVERIFY(item("helmet.lys")->data(0,Qt::AccessibleDescriptionRole).toString().isEmpty());
+    QVERIFY(!item("helmet.lys")->toolTip(0).contains("No built-in viewer"));
+    files->setCurrentItem(item("helmet.lys"));
+    QTRY_VERIFY2_WITH_TIMEOUT(open->isVisible() && reason->text()=="No picture is saved in this project.",
+                              qPrintable(reason->text()),waitMs);
+    for (auto name : {"assembly.pdf","demo.mp4"}) {
       QVERIFY(item(name));
       const auto hint = item(name)->data(0,Qt::AccessibleDescriptionRole).toString();
       QCOMPARE(hint,"No built-in viewer. Double-click to open it in another application.");
@@ -11509,7 +11661,7 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(c->model->rowCount(),2,waitMs);
     chooseRow(c,c->model->row(0).title == "Workshop helmet" ? 0 : 1);
     auto* pane = c->inspector;
-    QTRY_COMPARE_WITH_TIMEOUT(pane->files->topLevelItemCount(),9,waitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(pane->files->topLevelItemCount(),10,waitMs);
     pane->files->setCurrentItem(pane->files->findItems("README.txt",Qt::MatchExactly).value(0));
     auto* edit = pane->preview->findChild<QPlainTextEdit*>("textReader");
     QTRY_VERIFY2_WITH_TIMEOUT(edit->toPlainText().contains("Workshop helmet"),qPrintable(pane->heading->text()),waitMs);

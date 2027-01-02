@@ -417,6 +417,12 @@ Inspector::Inspector(Catalog* c, MainWindow* w, QDockWidget* dock, QDockWidget* 
   connect(c->model, &QAbstractItemModel::modelAboutToBeReset, this, &Inspector::reset);
 }
 Inspector::~Inspector() { cancel(); }
+void Inspector::releasePicture() {
+  if (!foregroundPicture) return;
+  foregroundPicture->prioritizeView(this,false);
+  foregroundPicture.clear();
+}
+
 void Inspector::cancel() {
   reads.request_stop();
   coverPending = false;
@@ -424,6 +430,7 @@ void Inspector::cancel() {
   if (modelPanel) modelPanel->reset();
 #endif
   images.request_stop();
+  releasePicture();
   neighbors.request_stop();
 }
 namespace {
@@ -708,6 +715,9 @@ void Inspector::setup(QWidget* parent) {
   modes->hide();
   connect(two,&QToolButton::clicked,this,[this] {
     if (activeMode == Mode::picture) return two->setChecked(true);
+    const int current = fileIndexById(file);
+    if (current >= 0 && activeMode == Mode::model && viewers.at(current).project)
+      return showFile(current,true);
     if (pictures->count()) selectPreview(lastImage >= 0 ? lastImage : pictures->itemData(0).toInt());
   });
   connect(textMode,&QToolButton::clicked,this,[this] {
@@ -764,6 +774,12 @@ void Inspector::setup(QWidget* parent) {
   }, Qt::QueuedConnection);
   imageControls->hide();
   previewHeader->hide();
+  projectCaption = plain();
+  projectCaption->setObjectName("projectCaption");
+  projectCaption->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+  projectCaption->setWordWrap(false);
+  projectCaption->hide();
+  layout->addWidget(projectCaption);
   layout->addWidget(imageControls);
 #ifdef AM_WITH_RENDER3D
   modelPanel = new ModelPanel(preview);
@@ -1174,7 +1190,9 @@ void Inspector::syncCover() {
       item->setData(0,Qt::AccessibleTextRole,marked ? tr("%1 — Cover").arg(item->text(0)) : item->text(0));
     }
   }
-  coverButton->setVisible(!imageControls->isHidden());
+  const int current = fileIndexById(file);
+  const bool project = current >= 0 && current < viewers.size() && viewers.at(current).project;
+  coverButton->setVisible(!imageControls->isHidden() && !project);
   previewHeader->setVisible(!imageControls->isHidden() || !modes->isHidden() || activeMode == Mode::model);
   const bool enabled = canCover(file);
   refreshFiles();
@@ -1183,9 +1201,12 @@ void Inspector::syncCover() {
   coverButton->setAccessibleDescription(hint);
   if (detailsCover) detailsCover->setToolTip(coverButton->toolTip());
   coverButton->setEnabled(enabled);
-  if (detailsCover) detailsCover->setEnabled(enabled);
+  if (detailsCover) {
+    detailsCover->setEnabled(enabled);
+    detailsCover->setHidden(project);
+  }
 #ifdef AM_WITH_RENDER3D
-  if (detailsCover) detailsCover->setHidden(!modelPanel->isHidden());
+  if (detailsCover) detailsCover->setHidden(project || !modelPanel->isHidden());
   if (!owner && window->actions.contains("asset.set_cover"))
     window->actions.at("asset.set_cover")->setVisible(modelPanel->isHidden());
 #endif
@@ -1788,6 +1809,7 @@ void Inspector::load(int i, QString selected, Inspector* source) {
   copyBanner->hide();
   resetPreview();
   if (source) {
+    inheritPicture = source->activeMode == Mode::picture;
     lastImage = source->lastImage;
     lastText = source->lastText;
   }
@@ -1876,6 +1898,7 @@ Inspector::Viewers Inspector::viewersFor(const Json& f) {
     if (name.compare("README",Qt::CaseInsensitive) == 0 || name.compare("LICENSE",Qt::CaseInsensitive) == 0 ||
         name.compare("COPYING",Qt::CaseInsensitive) == 0) return {Mode::text,{Mode::text}};
     type = QFileInfo(name).suffix().toLower();
+    if (type == "3mf" && !get(f,"storage_path").startsWith("content/")) return {Mode::none,{}};
   }
   static const QHash<QString,Viewers> table = [] {
     QHash<QString,Viewers> result;
@@ -1883,6 +1906,14 @@ Inspector::Viewers Inspector::viewersFor(const Json& f) {
       result.insert(suffix,{Mode::picture,{Mode::picture}});
       result.insert(QStringLiteral("image.") + suffix,{Mode::picture,{Mode::picture}});
     }
+#ifdef AM_PROJECT_PICTURES
+    for (const auto* suffix : {"lys","slice.lys","blend","blend1","project.blend","gcode","slice.gcode"})
+      result.insert(suffix,{Mode::picture,{Mode::picture},true});
+#ifdef AM_WITH_RENDER3D
+    for (const auto* suffix : {"3mf","mesh.3mf","project.3mf"})
+      result.insert(suffix,{Mode::model,{Mode::model,Mode::picture},true});
+#endif
+#endif
     for (const auto* suffix : {"txt","md","doc.txt","doc.md"})
       result.insert(suffix,{Mode::text,{Mode::text}});
     return result;
@@ -1924,6 +1955,9 @@ void Inspector::registerCover(const QString& id) {
 
 void Inspector::resetPreview() {
   viewers.clear();
+  projectCaption->hide();
+  projectIndex = -1;
+  inheritPicture = false;
   lastImage = lastText = -1;
   activeMode = Mode::none;
   textView->hide();
@@ -1990,7 +2024,7 @@ void Inspector::populate(Json doc) {
     ++counts[group];
     item->setData(0, Qt::UserRole, group);
     const auto& choices = viewers.last().modes;
-    if (choices.contains(Mode::picture)) pictures->addItem(name,i);
+    if (!viewers.last().project && choices.contains(Mode::picture)) pictures->addItem(name,i);
     if (choices.contains(Mode::text)) texts->addItem(name,i);
 #ifdef AM_WITH_RENDER3D
     const auto format = am::geometry::model_format(f.at("display_type").get_ref<const std::string&>());
@@ -2059,12 +2093,15 @@ void Inspector::initialPreview() {
     return;
   }
 #endif
+  for (int i = 0; i < viewers.size(); ++i)
+    if (viewers.at(i).project && viewers.at(i).primary == Mode::picture) return selectPreview(i);
   if (!viewers.isEmpty()) selectPreview(texts->count() ? texts->itemData(0).toInt() : 0);
 }
 
 int Inspector::picturePosition(int fileIndex) const {
   int pos = 0;
-  while (pos < pictures->count() && pictures->itemData(pos).toInt() < fileIndex) ++pos;
+  while (pos < pictures->count() && pictures->itemData(pos).toInt() != projectIndex &&
+         pictures->itemData(pos).toInt() < fileIndex) ++pos;
   return pos;
 }
 
@@ -2077,8 +2114,8 @@ void Inspector::syncPictures() {
       tr("%1 of %2").arg(pictures->currentIndex()+1).arg(count));
   imageControls->setVisible(activeMode == Mode::picture && count > 0);
   syncModes();
-  const bool previous = count && pictures->itemData(0).toInt() < current;
-  const bool next = count && pictures->itemData(count - 1).toInt() > current;
+  const bool previous = pictures->currentIndex() > 0;
+  const bool next = pictures->currentIndex() >= 0 && pictures->currentIndex()+1 < count;
   if ((!previous && previousImage->hasFocus()) || (!next && nextImage->hasFocus()))
     pictures->setFocus();
   previousImage->setEnabled(previous);
@@ -2097,7 +2134,9 @@ void Inspector::stepPicture(int delta) {
 }
 
 void Inspector::syncModes() {
-  const bool imagesAvailable = pictures->count() > 0;
+  const int current = fileIndexById(file);
+  const bool imagesAvailable = pictures->count() > 0 ||
+      (current >= 0 && activeMode == Mode::model && viewers.at(current).project);
   const bool textsAvailable = texts->count() > 0;
 #ifdef AM_WITH_RENDER3D
   const bool modelsAvailable = modelPanel->models->count() > 0;
@@ -2177,7 +2216,7 @@ void Inspector::resolveCover() {
   const auto& a = catalog->model->row(row);
   const auto token = reads.get_token();
   background(this, a.root.isEmpty() ? catalog->root : a.root, a.library, true, token,
-      [id = a.id.toStdString(), token](Session& s) { return take(s.thumbnail(id, 512, token)); },
+      [id = a.id.toStdString(), token](Session& s) { return take(s.gui_thumbnail(id, 512, token)); },
       [this](app::Thumbnail image, const QString& error) {
         coverPending = false;
         resolvingCover = !error.isEmpty();
@@ -2204,10 +2243,16 @@ void Inspector::filesChanged(const QString& library, const QString& asset, const
   load(row, keep);
 }
 
-void Inspector::showFile(int i) {
+void Inspector::showFile(int i, bool picture) {
   if (i < 0 || i >= viewers.size()) return;
   resolveCover();
   images.request_stop();
+  releasePicture();
+  if (projectIndex >= 0) {
+    pictures->removeItem(pictures->findData(projectIndex));
+    projectIndex = -1;
+  }
+  projectCaption->hide();
   const auto& f = data.at("files")[i];
   if (file != get(f, "id")) {
     canvas->image = {};
@@ -2215,7 +2260,8 @@ void Inspector::showFile(int i) {
     canvas->update();
   }
   file = get(f,"id");
-  activeMode = viewers.at(i).primary;
+  const bool usePicture = std::exchange(inheritPicture,false) || picture;
+  activeMode = usePicture && viewers.at(i).modes.contains(Mode::picture) ? Mode::picture : viewers.at(i).primary;
   if (activeMode != Mode::text) textView->hide();
   textView->clear();
   textControls->setVisible(activeMode == Mode::text);
@@ -2228,6 +2274,12 @@ void Inspector::showFile(int i) {
   }
   modelPanel->leave();
 #endif
+  if (activeMode == Mode::picture && viewers.at(i).project) {
+    activeMode = Mode::none;
+    syncPictures();
+    showProject(i);
+    return;
+  }
   canvas->setVisible(activeMode == Mode::picture);
   syncPictures();
   if (activeMode == Mode::text) {
@@ -2239,6 +2291,71 @@ void Inspector::showFile(int i) {
     showReason(tr("No built-in viewer for this file type."),true);
     emit frameReady();
   }
+}
+
+void Inspector::showProject(int index) {
+#ifdef AM_PROJECT_PICTURES
+  const auto& a = catalog->model->row(row);
+  const auto& f = data.at("files")[index];
+  const auto name = visibleName(get(f,"original_name"));
+  const bool model = viewers[index].primary == Mode::model;
+  canvas->hide();
+  canvas->image = {};
+  canvas->painted = {};
+  foregroundPicture = catalog->model;
+  foregroundPicture->prioritizeView(this,true);
+  images = std::stop_source{};
+  const auto token = images.get_token();
+  if (model && pictures->count()) {
+    // Hypothesis: avoid a flash when falling back to an ordinary image.
+    QTimer::singleShot(250,this,[this,token] {
+      if (!token.stop_requested() && foregroundPicture) showReason(tr("Loading…"),false);
+    });
+  } else showReason(tr("Loading…"),false);
+  const bool memory = window->options.safe || a.library != catalog->library || (owner ? owner : this)->storageReadOnly;
+  background(this,a.root.isEmpty() ? catalog->root : a.root,a.library,memory,token,
+    [ref = am::repository::AssetRef{a.library.toStdString(),a.id.toStdString()},
+     selected = file.toStdString(), manifest = get(data,"manifest_sha256").toStdString(),
+     cache = catalog->model->projectCache,token](Session& session) {
+      return take(session.project_picture(ref,selected,manifest,512,*cache,token));
+    },
+    [this,index,name,model](app::Thumbnail result, QString error) {
+      releasePicture();
+      if (!error.isEmpty() || !result.reason.empty()) {
+        if (error.isEmpty() && model && pictures->count()) {
+          selectPreview(lastImage >= 0 ? lastImage : pictures->itemData(0).toInt());
+          return;
+        }
+        activeMode = Mode::none;
+        syncPictures();
+        if (error.isEmpty()) {
+          if (result.reason == "no_image") error = tr("No picture is saved in this project.");
+          else if (result.reason == "too_large") error = tr("This project exceeds the picture preview limits.");
+          else error = tr("This project's picture cannot be read.");
+        }
+        showReason(error,true);
+        emit frameReady();
+        return;
+      }
+      reasonPanel->hide();
+      activeMode = Mode::picture;
+      projectIndex = index;
+      pictures->addItem(name,index);
+      const auto label = tr("Picture saved in %1").arg(name);
+      projectCaption->setToolTip(plainTip(label));
+      projectCaption->setAccessibleName(label);
+      projectCaption->setText(projectCaption->fontMetrics().elidedText(label,Qt::ElideMiddle,preview->contentsRect().width()-8));
+      projectCaption->show();
+      canvas->image = pixels(result);
+      canvas->painted = [this] { emit frameReady(); };
+      canvas->show();
+      canvas->update();
+      syncPictures();
+      emit imageReady(true);
+    });
+#else
+  Q_UNUSED(index);
+#endif
 }
 
 void Inspector::stepText(int delta) {
@@ -2281,6 +2398,7 @@ void Inspector::showText(int i) {
 
 void Inspector::showImage(QString chosen) {
   images.request_stop();
+  releasePicture();
   images = std::stop_source{};
   auto token = images.get_token();
   if (!chosen.isEmpty()) resolveCover();
@@ -2295,7 +2413,7 @@ void Inspector::showImage(QString chosen) {
       this, catalog->model->row(row).root.isEmpty() ? catalog->root : catalog->model->row(row).root,
       catalog->model->row(row).library, window->options.safe || catalog->model->row(row).library != catalog->library, token,
       [id, chosen, token](Session& s) {
-        return take(chosen.isEmpty() ? s.thumbnail(id, 512, token) : s.file_thumbnail(id, chosen.toStdString(), token));
+        return take(chosen.isEmpty() ? s.gui_thumbnail(id, 512, token) : s.file_thumbnail(id, chosen.toStdString(), token));
       },
       [this, id, token, chosen](app::Thumbnail result, QString error) {
         if (chosen.isEmpty() && error.isEmpty()) {
@@ -2532,6 +2650,9 @@ void Inspector::saveGeometry() {
     window->config.data.viewer_geometry = separate->saveGeometry().toBase64().toStdString();
 }
 bool Inspector::eventFilter(QObject* obj, QEvent* event) {
+  if (event->type() == QEvent::Resize && obj == projectCaption && !projectCaption->isHidden())
+    projectCaption->setText(projectCaption->fontMetrics().elidedText(
+        projectCaption->accessibleName(),Qt::ElideMiddle,projectCaption->width()));
   if (obj == files && event->type() == QEvent::KeyPress && files->hasFocus() &&
       !QApplication::activePopupWidget()) {
     const auto* key = static_cast<QKeyEvent*>(event);
@@ -2696,7 +2817,7 @@ void Inspector::prefetch() {
       catalog->model->row(i).library, window->options.safe || catalog->model->row(i).library != catalog->library, token,
         [id, token](Session& s) {
           auto doc = take(s.details(id, token));
-          auto thumb = take(s.thumbnail(id, 512, token));
+          auto thumb = take(s.gui_thumbnail(id, 512, token));
           return std::make_pair(std::move(doc), pixels(thumb));
         },
         [this, i](std::pair<J, QImage> value, QString error) {

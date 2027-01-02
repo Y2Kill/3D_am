@@ -4,7 +4,7 @@ Click **Size** to sort files by byte count. Sizes use B below 1,000 bytes, then 
 
 The panel shows file names and sizes. Both [viewer windows](viewer.md) also show **Type**. The filter counts files in each group. Choose **Models**, **Images** or **Other** to narrow the list. Empty groups disappear. Choose **All** to see every file again.
 
-**Cover** beside a name marks the current cover, including an automatically chosen picture. The label follows your [draft](preview.md#set-as-cover). A model thumbnail on a card does not count as a cover.
+**Cover** beside a name marks the current cover, including an automatically chosen picture. The label follows your [draft](preview.md#set-as-cover). A model thumbnail or [picture saved in a project](preview.md#project-pictures) on a card does not count as a cover.
 
 Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Selecting an STL, PLY, OBJ or 3MF opens the [3D view](preview.md#view-a-model). The **Models** filter also lists the names and sizes of files without a built-in viewer, such as FBX.
 
@@ -40,7 +40,7 @@ With focus in the Files list, press **Delete** to choose **Remove from Asset…*
 
 Choose **Open** or press **Ctrl+Shift+O** to edit a working copy in the main application for this file type. If you have not assigned one, Open uses the system default. If the program is missing or settings are damaged, check [Applications](applications.md) or use **Open With**.
 
-**Open With** lists the main program first. Choose **Default Application** to use the system association or **Choose Application…** to select a program once. To remember it, check **Always use this application**. Double-click a file without a built-in viewer to open it externally. A double-click on a supported picture, model or [text file](preview.md#read-text) stays in the viewer.
+**Open With** lists the main program first. Choose **Default Application** to use the system association or **Choose Application…** to select a program once. To remember it, check **Always use this application**. Double-click a file without a built-in viewer to open it externally. Lychee (.lys), Blender (.blend and .blend1) and G-code (.gcode) files have a built-in picture viewer even when the file contains no picture. Use **Open** to launch another application. A double-click on a supported picture, project, model or [text file](preview.md#read-text) stays in the viewer.
 
 Opening scripts and executable file types is blocked. If a document appears to contain executable code, only a program you selected can receive it, after a warning. Opening is disabled in safe mode.
 

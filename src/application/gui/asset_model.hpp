@@ -16,6 +16,7 @@ namespace am::application { struct ModelThumbnail; }
 #include "am/processing/geometry/stl.hpp"
 #endif
 
+namespace am::application { class ProjectCache; }
 struct WindowOptions;
 
 QString dataSizeText(double bytes, std::optional<quint64> done = {});
@@ -47,7 +48,7 @@ struct Cover {
   QImage image;
   QString reason;
   bool hit = false;
-  enum Kind { Image, PendingModel, Model, ModelIssue, Retry } kind = Image;
+  enum Kind { Image, PendingProject, PendingModel, Model, ModelIssue, Retry } kind = Image;
   std::string manifest{};
   bool isModel() const { return kind == Model && !image.isNull(); }
 };
@@ -82,10 +83,9 @@ public:
   int loaded() const { return static_cast<int>(rows.size()); }
   void checkIndex();
   void invalidateFiles(const QString& library, const QString& asset);
-#ifdef AM_WITH_RENDER3D
+  std::shared_ptr<am::application::ProjectCache> projectCache;
   void prioritizeView(const QObject* view, bool active);
   void modelCacheWritable(bool writable);
-#endif
   void setEdit(const QString&, AssetRow::Edit);
   void visible(int first, int last, int edge, bool tags, int current, int tipRow = -1);
   bool more() const { return !cursor.empty(); }
@@ -111,12 +111,12 @@ signals:
 private:
   friend class GuiTest;
   void publishCover(int n, const Cover&);
-#ifdef AM_WITH_RENDER3D
   struct Models;
   std::unique_ptr<Models> models;
   void nextModel();
   void cancelModel();
   void finishModel(const Cover&);
+#ifdef AM_WITH_RENDER3D
   void renderModel(std::shared_ptr<const am::application::ModelThumbnail>, model::Scene);
   model::Renderer* thumbnailRenderer = nullptr;
   // Hypotheses for automatic reads only, independent of the interactive view.
