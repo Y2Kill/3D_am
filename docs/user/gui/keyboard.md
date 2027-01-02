@@ -12,13 +12,13 @@ The Command Palette and Keyboard list follow the main menu order. Commands outsi
 
 Open **Help → Keyboard Shortcuts…** or **File → Settings… → Keyboard**. Type part of a menu or command name, type a shortcut or press a key combination in the search box. **Changed** marks a custom assignment. An active shortcut shared with another command shows **Also used by**. A command marked **Not active** cannot use its assigned shortcut. A single custom assignment takes priority over defaults. If several commands have the same custom shortcut, reset or change the conflicting assignments.
 
-The shortcut for **Move to Trash** applies only in the catalog cards or table. In Files, **Delete** normally asks to remove the current file. An explicit assignment of Delete to another command takes priority.
+The shortcut for **Move to Trash** applies only in the catalog cards or table. In Files, **Ctrl+A** selects all visible files and **Shift+Up** or **Shift+Down** extends the selection. **Delete** normally asks to remove a single selected current file. With several files selected it removes nothing. An explicit assignment of Delete to another command takes priority.
 
 Select a command with the **arrow keys**. Move to the shortcut field, press the new key combination and choose **Assign**. Check the warning beside the shortcut before choosing **Apply**. **Reset** restores the selected command's default binding.
 
 ## Asset viewer
 
-Press **Tab** to reach **Previous asset** or **Next asset**, then **Space** to activate it. **Left** and **Right** move between Assets with focus on the viewer or those buttons. With focus on the image, model or text file list they move between files of that kind. In the [text itself](preview.md#read-text), use the arrow keys to move the cursor and hold **Shift** to select. **Esc** closes the [viewer](viewer.md).
+Press **Tab** to reach **Previous asset** or **Next asset**, then **Space** to activate it. **Left** and **Right** move between Assets with focus on the viewer or those buttons. With focus on the image, model or text file list they move between files of that kind. In the [text itself](preview.md#read-text), use the arrow keys to move the cursor and hold **Shift** to select. **Esc** cancels an active file drag or preparation. Otherwise it closes the [viewer](viewer.md).
 
 ## 3D view
 

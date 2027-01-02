@@ -35,6 +35,16 @@ struct Copy {
 // All disk operations run on a worker. No launch or automatic write-back.
 Result<Copy> open(const Options&, library::Library&, const repository::AssetRef&,
                   const repository::FileVersion&, std::string application_id, std::stop_token = {});
+// Check the whole selection before issuing any files. The index identifies
+// the first failure. A retry can reuse one still-current, undelivered batch.
+struct BatchCheck {
+  std::size_t index = 0;
+  bool reuse = false;
+};
+Result<void> check_batch(const Options&, library::Library&, const repository::AssetRef&,
+                         const std::vector<repository::FileVersion>&, const std::vector<Copy>& previous,
+                         BatchCheck&, std::stop_token = {},
+                         std::optional<std::uintmax_t> available = {});
 // Includes unrecognized folders, broken records and incomplete publications.
 Result<std::vector<Copy>> list(const Options&);
 Result<Copy> recover(const Options&, std::string id, std::stop_token = {});

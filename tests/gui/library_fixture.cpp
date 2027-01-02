@@ -852,3 +852,56 @@ bool thumbnailGrid(const QString& path, std::uint32_t faces) {
   }
 }
 #endif
+
+// A streamed large source is used only in the explicit volume test.
+bool dragFixture(const QString& path, bool large, bool damage) {
+  try {
+    const auto root = std::filesystem::path(path.toStdU16String());
+    const auto library = perf::take(am::library::Library::init(root)).library_id;
+    auto writer = perf::take(am::catalog::Catalog::open(root,perf::options(true)));
+    perf::take(writer.indexer().rebuild());
+    auto uuid = [] { return am::Uuid::v4().to_string(); };
+    auto asset = perf::asset({},0);
+    asset.metadata = {{"title","Drag selection"}};
+    if (large) {
+      const auto source = root / "large.stl";
+      std::ofstream stream(source,std::ios::binary);
+      stream.seekp(1073741824);
+      if (!stream.put('X')) return false;
+      stream.close();
+      am::repository::CreateRequest request;
+      request.asset_id = asset.id;
+      request.op_id = asset.op;
+      request.metadata = asset.metadata;
+      am::repository::AddFiles add;
+      add.input = {{"id",asset.input},{"mode","strict"},{"imported_at",perf::now()},
+                   {"completeness","complete"},{"objects",perf::Json::array()},{"entries",perf::Json::array()}};
+      am::repository::FileInput input;
+      input.path = "large.stl";
+      input.file_id = uuid();
+      input.source = source;
+      add.files.push_back(std::move(input));
+      request.files.push_back(std::move(add));
+      perf::take(writer.create(request));
+      return true;
+    }
+    asset.files = {{"one/деталь.stl",uuid(),"first"},{"two/деталь.stl",uuid(),"second"},
+                   {"kit.obj",uuid(),"mtllib kit.mtl\n"},{"kit.mtl",uuid(),"map_Kd paint.png\n"},
+                   {"paint.png",uuid(),"paint"},{"notes.txt",uuid(),"notes"},
+                   {"bad.cmd.stl",uuid(),"script"},{"program.stl",uuid(),"MZ test"},
+                   {"broken.stl",uuid(),"damaged"},{"mesh.stl",uuid(),"original"}};
+    perf::create(writer,asset,root / "scratch");
+    if (!damage) return true;
+    std::streamoff offset = -1;
+    {
+      auto snap = perf::take(writer.library().assets().snapshot({library,asset.id}));
+      for (const auto& e : snap.archive().entries())
+        if (e.raw_name.ends_with("/broken.stl")) offset = static_cast<std::streamoff>(e.data_offset);
+    }
+    std::fstream zip(root/"assets"/asset.id.substr(asset.id.size()-2)/(asset.id+".zip"),
+                     std::ios::binary|std::ios::in|std::ios::out);
+    if (offset < 0 || !zip.seekg(offset)) return false;
+    const auto b = zip.get();
+    return b >= 0 && bool(zip.seekp(offset).put(static_cast<char>(b ^ 1)));
+  } catch (const std::exception& e) { std::cerr << e.what() << std::endl; return false; }
+}

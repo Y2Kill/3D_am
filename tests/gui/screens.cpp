@@ -157,7 +157,8 @@ struct Tour {
     };
     if (auto* menu = qobject_cast<QMenu*>(widget)) {
       for (auto* action : menu->actions())
-        if (action->isVisible() && !action->isSeparator()) check(action->text());
+        // The disabled reason in the axis menu is a sentence, not a command.
+        if (action->isVisible() && !action->isSeparator() && action->objectName() != "axisReason") check(action->text());
     } else {
       if (widget->isWindow()) check(widget->windowTitle());
       if (auto* main = qobject_cast<QMainWindow*>(widget))
@@ -396,7 +397,19 @@ struct Tour {
     if (files->topLevelItem(0)->data(0, Qt::UserRole).toInt() == 2) copy = QStringList{"Set as Cover", "|"} + copy;
     copy = QStringList{"asset.open_copy","Open With","|"} + copy;
     copy << "|" << "asset.add_files" << "asset.replace_file" << "asset.remove_file";
+    auto* picture = files->currentItem();
+    QVERIFY(picture);
     popup(files, files->visualItemRect(files->topLevelItem(0)).center(), "files", copy);
+    // A context click outside the selection now also switches Preview.
+    if (files->currentItem() != picture) {
+      files->scrollToItem(picture);
+      QTest::mouseClick(files->viewport(), Qt::LeftButton, {}, files->visualItemRect(picture).center());
+      auto* canvas = c->inspector->preview->findChild<QWidget*>("imageCanvas");
+      QVERIFY(canvas);
+      QTRY_VERIFY2_WITH_TIMEOUT(files->currentItem() == picture && !canvas->isHidden(),
+          qPrintable(QString("Preview after file menu, row %1, hidden %2")
+                         .arg(files->currentIndex().row()).arg(canvas->isHidden())), 90000);
+    }
     popup(w.findChild<QWidget*>("previewOptions"), {}, "previewTitle",
           {"Fit / 1:1", "Background", "|", "Preview Settings…"});
     popup(c->inspector->preview, {}, "preview", {"Fit / 1:1", "Background", "|", "asset.open"});

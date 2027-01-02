@@ -2714,6 +2714,14 @@ Status: %6</translation>
         <source>Show</source>
         <translation>Show</translation>
     </message>
+    <message>
+        <source>Select a file.</source>
+        <translation>Select a file.</translation>
+    </message>
+    <message>
+        <source>Select only one file.</source>
+        <translation>Select only one file.</translation>
+    </message>
 </context>
 <context>
     <name>JobCenter</name>
@@ -12518,6 +12526,89 @@ Created %1</translation>
     <message>
         <source>Copied</source>
         <translation>Copied</translation>
+    </message>
+</context>
+<context>
+    <name>FileDrag</name>
+    <message>
+        <source>%1 — %2</source>
+        <translation>%1 — %2</translation>
+    </message>
+    <message>
+        <source>This file or a reference in it is unsafe. Use Export instead.</source>
+        <translation>This file or a reference in it is unsafe. Use Export instead.</translation>
+    </message>
+    <message>
+        <source>The working copy is busy. Try again later.</source>
+        <translation>The working copy is busy. Try again later.</translation>
+    </message>
+    <message>
+        <source>This file type cannot be dragged safely.</source>
+        <translation>This file type cannot be dragged safely.</translation>
+    </message>
+    <message>
+        <source>The working file is missing.</source>
+        <translation>The working file is missing.</translation>
+    </message>
+    <message>
+        <source>This file cannot be dragged safely.</source>
+        <translation>This file cannot be dragged safely.</translation>
+    </message>
+    <message>
+        <source>The working copy changed or cannot be read. Try again.</source>
+        <translation>The working copy changed or cannot be read. Try again.</translation>
+    </message>
+    <message>
+        <source>Could not prepare the working copy.</source>
+        <translation>Could not prepare the working copy.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Dragging files is disabled in safe mode.</source>
+        <translation>Dragging files is disabled in safe mode.</translation>
+    </message>
+    <message>
+        <source> + 1 file</source>
+        <translation> + 1 file</translation>
+    </message>
+    <message>
+        <source> + %1 files</source>
+        <translation> + %1 files</translation>
+    </message>
+    <message>
+        <source>The selection is too large.</source>
+        <translation>The selection is too large.</translation>
+    </message>
+    <message>
+        <source>Preparing 1 file, %1…</source>
+        <translation>Preparing 1 file, %1…</translation>
+    </message>
+    <message>
+        <source>Preparing %1 files, %2…</source>
+        <translation>Preparing %1 files, %2…</translation>
+    </message>
+    <message>
+        <source>%1 — %2 of %3 ready</source>
+        <translation>%1 — %2 of %3 ready</translation>
+    </message>
+    <message>
+        <source> Some references are missing or unsafe.</source>
+        <translation> Some references are missing or unsafe.</translation>
+    </message>
+    <message>
+        <source> The original has changed in the asset.</source>
+        <translation> The original has changed in the asset.</translation>
+    </message>
+    <message>
+        <source>%1 is ready. Drag it again.</source>
+        <translation>%1 is ready. Drag it again.</translation>
+    </message>
+    <message>
+        <source>%1 files are ready. Drag them again.</source>
+        <translation>%1 files are ready. Drag them again.</translation>
     </message>
 </context>
 </TS>

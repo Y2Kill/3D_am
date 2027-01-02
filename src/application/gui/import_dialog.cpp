@@ -21,6 +21,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QMimeData>
+#include "file_drag.hpp"
 #include <QProgressBar>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -43,7 +44,9 @@ class DropArea final : public QFrame {
   }
 };
 
-QStringList localPaths(const QMimeData* mime) {
+QStringList localPaths(const QDropEvent* event) {
+  if (FileDrag::own(event)) return {};
+  const auto* mime = event->mimeData();
   QStringList result;
   for (const auto& url : mime->urls())
     if (url.isLocalFile()) result << QDir::cleanPath(url.toLocalFile());
@@ -66,20 +69,22 @@ void MainWindow::showImport(const QStringList& paths) {
   if (!paths.isEmpty()) importing->addSources(paths);
 }
 void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
-  if (hasLibrary() && !localPaths(event->mimeData()).isEmpty()) event->acceptProposedAction();
+  if (hasLibrary() && !localPaths(event).isEmpty()) event->acceptProposedAction();
 }
 void MainWindow::dropEvent(QDropEvent* event) {
-  const auto list = localPaths(event->mimeData());
+  const auto list = localPaths(event);
   if (hasLibrary() && !list.isEmpty()) {
     showImport(list);
     event->acceptProposedAction();
   }
 }
 void ImportDialog::dragEnterEvent(QDragEnterEvent* event) {
-  if (pages->currentWidget() != scanning && !localPaths(event->mimeData()).isEmpty()) event->acceptProposedAction();
+  if (pages->currentWidget() != scanning && !localPaths(event).isEmpty()) event->acceptProposedAction();
 }
 void ImportDialog::dropEvent(QDropEvent* event) {
-  addSources(localPaths(event->mimeData()));
+  const auto dropped = localPaths(event);
+  if (dropped.isEmpty()) { event->ignore(); return; }
+  addSources(dropped);
   event->acceptProposedAction();
 }
 

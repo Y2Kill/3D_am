@@ -140,7 +140,7 @@ inline constexpr HelpTopic helpTopics[] = {
     {"newAsset", "gui/files.md#new-asset"},
     {"fileConfirmation", "gui/files.md#file-menu"},
     {"files", "gui/files.md#files"},
-    {"fileList", "gui/files.md#original-names"},
+    {"fileList", "gui/files.md#select-and-drag-files"},
     {"fileMenu", "gui/files.md#file-menu"},
     {"copyMenu", "gui/files.md#working-copies"},
     {"setCover", "gui/preview.md#set-as-cover"},

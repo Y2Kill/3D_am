@@ -151,6 +151,68 @@ Result<Copy> recover(const Options& options, std::string id, std::stop_token sto
     return finish(store,j,stop,false,options);
   });
 }
+Result<void> check_batch(const Options& options, library::Library& lib, const repository::AssetRef& ref,
+                         const std::vector<repository::FileVersion>& targets, const std::vector<Copy>& previous,
+                         BatchCheck& result, std::stop_token stop, std::optional<std::uintmax_t> available) {
+  return guard<void>([&]() -> Result<void> {
+    check(stop);
+    Store store(options,true);
+    if (lib.config().library_id != ref.library_id || targets.empty()) changed();
+    auto snap = take(lib.assets().snapshot(ref,true));
+    std::map<std::string,std::string> versions;
+    for (const auto& f : snap.manifest().known().at("files"))
+      versions.emplace(text(f,"id"),text(f,"sha256"));
+    auto left = available.value_or(fs::space(paths::native(store.files)).available);
+    result.reuse = previous.size() == targets.size();
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+      result.index = i;
+      check(stop);
+      const auto& target = targets[i];
+      if (versions[target.file_id] != target.sha256) changed();
+      auto existing = store.find(lib.root(),ref,target.file_id);
+      Tree tree;
+      bool refresh = false;
+      if (existing) {
+        const auto copy = store.describe(*existing);
+        tree = store.scan(copy.id);
+        refresh = copy.base.sha256 != target.sha256;
+        if (result.reuse) {
+          const auto& prior = previous[i];
+          result.reuse = copy.phase == "ready" && prior.id == copy.id && prior.directory == copy.directory &&
+                         prior.library_root == lib.root() && prior.base.sha256 == copy.base.sha256 &&
+                         prior.opened == copy.opened && prior.pending_job == copy.pending_job &&
+                         tree.files.size() == prior.files.size();
+          for (const auto& f : prior.files) {
+            if (!result.reuse) break;
+            auto it = tree.files.find(f.relative);
+            result.reuse = it != tree.files.end() && it->second == f.identity;
+            if (!result.reuse) break;
+            auto ext = utf8(path(f.relative).extension());
+            for (auto& c : ext) if (c >= 'A' && c <= 'Z') c = char(c + ('a' - 'A'));
+            if (ext == ".obj" || ext == ".mtl") {
+              auto file = take(paths::open_source(copy.directory / path(f.relative),false));
+              if (file->identity() != f.identity || check_references(*file,f.relative,stop) != f.sha256)
+                result.reuse = false;
+            }
+          }
+        }
+        if (result.reuse || (!refresh && std::ranges::all_of(copy.files,[&](const File& f) {
+              return tree.files.contains(f.relative);
+            }))) continue;
+      } else result.reuse = false;
+      // Count each missing member in its own working directory. Dependencies
+      // shared by two selected OBJs will be written twice.
+      auto selection = plan(snap,target,stop);
+      for (const auto& member : selection.files) {
+        if (tree.files.contains(member.relative) && !(refresh && member.role == "main")) continue;
+        if (member.size > left) throw problem(Errc::insufficient_space,"am.insufficient_space");
+        left -= member.size;
+      }
+    }
+    return {};
+  });
+}
+
 Result<Copy> open(const Options& options, library::Library& lib, const repository::AssetRef& ref,
                   const repository::FileVersion& target, std::string app, std::stop_token stop) {
   return guard<Copy>([&] {

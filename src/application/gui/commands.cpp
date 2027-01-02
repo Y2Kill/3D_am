@@ -284,7 +284,7 @@ void MainWindow::registerCommands() {
   };
   operation("asset.bulk", QT_TRANSLATE_NOOP("WindowCommands", "&Edit Selected Assets…"), Context::selection);
   add("asset.set_cover", asset, QT_TRANSLATE_NOOP("WindowCommands", "Set as Cover"), "",
-      [this] { catalog->inspector->setCurrentCover(); }, Context::asset);
+      [this] { fileActions->activePane()->setCurrentCover(); }, Context::asset);
   add("asset.mark", asset, QT_TRANSLATE_NOOP("WindowCommands", "&Mark for Attention"), "Ctrl+M",
       [this] { changeAttention(true); }, Context::asset | Context::selection);
   add("asset.clear_mark", asset, QT_TRANSLATE_NOOP("WindowCommands", "&Clear Attention Mark"), "Ctrl+Shift+M",
@@ -527,6 +527,7 @@ bool MainWindow::available(std::string_view id) const {
   if (id == "asset.open_copy" || id == "asset.check_copy")
     return workingCopies->available(fileActions->activePane(),id == "asset.open_copy");
   if (id == "asset.new") return fileActions->reason().isEmpty();
+  if ((id == "asset.replace_file" || id == "asset.remove_file") && !fileActions->activePane()->singleFileHint().isEmpty()) return false;
   if (id == "asset.add_files" || id == "asset.replace_file" || id == "asset.remove_file")
     return catalog->selectionCount() == 1 && fileActions->reason(fileActions->activePane()).isEmpty();
   if (id == "asset.switch_edit") return !switching && !options.safe && catalog->selectionCount() == 1 &&
@@ -541,7 +542,7 @@ bool MainWindow::available(std::string_view id) const {
   }
   if (id == "asset.export") return !options.safe && catalog->selectionCount() > 0;
   if (id == "asset.edit_details") return !catalog->foreignSelection() && catalog->selectionCount() == 1 && !catalog->inspector->editedAsset().isEmpty();
-  if (id == "asset.set_cover") return catalog->selectionCount() == 1 && catalog->inspector->canSetCover();
+  if (id == "asset.set_cover") return catalog->selectionCount() == 1 && fileActions->activePane()->canSetCover();
   if (bulkCommand(id)) return bulk && bulk->available(id);
   if (id.starts_with("search.")) return hasLibrary() && catalog->searchBar->enabled(id);
   if (id == "card.tooltips") return config.data.show_tooltips;
@@ -767,7 +768,11 @@ void MainWindow::refresh() {
       action->setToolTip(hasLibrary() ? QString() : tr("Open a library first."));
     if (command->id == "asset.new") action->setToolTip(fileActions->reason());
     if (command->id == "asset.add_files") action->setToolTip(fileActions->reason(fileActions->activePane()));
-    if (command->id == "asset.set_cover") action->setToolTip(catalog->inspector->coverHint());
+    if (command->id == "asset.set_cover") action->setToolTip(fileActions->activePane()->coverHint());
+    if (command->id == "asset.replace_file" || command->id == "asset.remove_file" || command->id == "asset.open_copy") {
+      const auto reason = fileActions->activePane()->singleFileHint();
+      action->setToolTip(!reason.isEmpty() ? reason : label(command->title));
+    }
     if (command->id == "asset.edit_details")
       action->setToolTip(foreign && !one ? tr("Select assets from the current library only.") :
                                    catalog->inspector->editHint());

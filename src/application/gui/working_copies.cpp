@@ -1,4 +1,5 @@
 #include "working_copies.hpp"
+#include "file_drag.hpp"
 #include "window.hpp"
 #include "catalog.hpp"
 #include "file_actions.hpp"
@@ -51,6 +52,7 @@ WorkingCopies::WorkingCopies(MainWindow* host) : QObject(host), w(host) {
 }
 
 void WorkingCopies::stop() {
+  if (dragging) dragging->cancelDrag();
   cancel.request_stop();
   w->copyQueue.clear();
   w->copyQueue.waitForDone();
@@ -164,8 +166,7 @@ bool WorkingCopies::available(Inspector* pane, bool file) const {
   if (w->closed || w->finishing || options.state.empty() || !pane || pane->data.empty() ||
       pane->row < 0 || pane->row >= w->catalog->model->rowCount()) return false;
   if (!file) return true;
-  auto* item = pane->files->currentItem();
-  return !options.safe_mode && item && !item->isHidden();
+  return !options.safe_mode && pane->singleFileHint().isEmpty();
 }
 void WorkingCopies::check(Inspector* pane) {
   if (available(pane,false)) scan(q(pane->data.at("asset").at("id")),q(pane->data.at("library_id")));

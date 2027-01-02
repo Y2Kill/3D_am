@@ -29,22 +29,40 @@ bool blocked(QString name) {
   return name.contains(':') || name.contains(QChar::Null);
 }
 
-Launch launch(const QString& program, const QString& original, const QString& path,
-              am::paths::FileIdentity expected, bool warned, const SystemOpen& system) {
+static Launch inspectFile(const QString& original, const QString& path, am::paths::FileIdentity expected,
+                          std::shared_ptr<const am::paths::OpenedFile>& pin) {
   try {
     const auto name = QFileInfo(path).fileName();
     if (blocked(original) || blocked(name) || !QDir::isAbsolutePath(path)) return Launch::blocked;
-    if (!program.isEmpty() && !executable(program)) return Launch::missing;
     auto source = am::paths::open_source(path.toStdU16String(),false);
     if (!source || (*source)->identity() != expected) return Launch::changed;
+    pin = *source;
     std::array<std::byte,4> bytes{};
     auto n = (*source)->read_at(0,bytes);
     if (!n || *n != (std::min)(expected.size,std::uint64_t(bytes.size()))) return Launch::changed;
     std::string_view header(reinterpret_cast<const char*>(bytes.data()),*n);
-    if (header.starts_with("MZ") || header.starts_with("\x7f" "ELF") || header.starts_with("#!")) {
+    if (header.starts_with("MZ") || header.starts_with("\x7f" "ELF") || header.starts_with("#!"))
+      return Launch::warning;
+    return Launch::started;
+  } catch (...) { return Launch::failed; }
+}
+
+Launch checkFile(const QString& original, const QString& path, am::paths::FileIdentity expected) {
+  std::shared_ptr<const am::paths::OpenedFile> pin;
+  return inspectFile(original,path,expected,pin);
+}
+
+Launch launch(const QString& program, const QString& original, const QString& path,
+              am::paths::FileIdentity expected, bool warned, const SystemOpen& system) {
+  try {
+    std::shared_ptr<const am::paths::OpenedFile> pin;
+    const auto checked = inspectFile(original,path,expected,pin);
+    if (checked == Launch::warning) {
       if (program.isEmpty()) return Launch::blocked;
       if (!warned) return Launch::warning;
-    }
+    } else if (checked != Launch::started) return checked;
+    if (!program.isEmpty() && !executable(program)) return Launch::missing;
+    const auto name = QFileInfo(path).fileName();
     if (program.isEmpty()) {
       if (name.lastIndexOf('.') <= 0 || name.endsWith('.') || name != name.trimmed()) return Launch::blocked;
       const bool ok = system ? system(path) : QDesktopServices::openUrl(QUrl::fromLocalFile(path));

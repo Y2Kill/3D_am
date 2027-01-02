@@ -107,6 +107,7 @@ private:
   friend class FileActions;
   friend class programs::Page;
   QThreadPool copyQueue;
+  friend class FileDrag;
   friend class WorkingCopies;
   WorkingCopies* workingCopies = nullptr;
   friend class NewAsset;

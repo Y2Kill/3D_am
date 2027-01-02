@@ -8,6 +8,18 @@ The panel shows file names and sizes. Both [viewer windows](viewer.md) also show
 
 Use **Up** and **Down** to select a file. Selecting a picture opens it in 2D. Selecting an STL, PLY, OBJ or 3MF opens the [3D view](preview.md#view-a-model). The **Models** filter also lists the names and sizes of files without a built-in viewer, such as FBX.
 
+## Select and drag files
+
+Click a file to select it. Hold **Ctrl** to toggle individual files or **Shift** to select a range. **Ctrl+A** selects all visible files while the list has focus. Preview follows the current row. A filter removes hidden files from the selection. Commands for a single file, including **Delete**, require one selected current file.
+
+Drag from any selected row to a slicer, a folder or another program. AM offers copies only. Dragging back into this instance of AM does nothing. You can also use [Open or Open With](#file-menu) for one file or choose **Asset → Export Selected Assets…**.
+
+While AM prepares the [working copies](#working-copies), keep holding the mouse button. **Esc** or **Cancel** stops preparation. If you release early, nothing is sent. Wait for the ready message and drag the same selection again. If any selected file fails, the whole selection stays here. Copies already prepared can remain in Applications.
+
+A working copy includes any edits saved in it. Save over that same file and return to AM to review your changes. If you edit a separate copy in a destination folder, use **Add Files…** or **Replace File…** to bring it back. An OBJ can use materials and textures next to its working copy. Only selected files are passed to the destination, so copying just the OBJ elsewhere can leave its materials behind. Files with matching names have separate source paths. The destination decides how to handle name conflicts.
+
+Dragging is available from read-only libraries and Trash. Safe mode disables dragging. AM blocks executable and script files, including files with a detected executable header. A quick retry can miss changes that preserve file identity, size and modification time. Use **Check Now** to compare contents.
+
 ## New Asset
 
 Choose **Asset → New Asset…** or right-click an empty area in the catalog. Enter a **Title**. Tags, categories and files are optional. Use **Choose…** to select categories. Drop files on the list or choose **Add Files…**. Click **×** beside a file or select files and press **Delete** to remove them from the list. The originals stay on disk.
@@ -36,7 +48,7 @@ Use **2D**, **3D** or **Text** to return to an available view. A file that fails
 
 ## File menu
 
-With focus in the Files list, press **Delete** to choose **Remove from Asset…** for the current file. Check its name before confirming. **Cancel** is the default. This also works in the full viewer and the separate viewer.
+With focus in the Files list, press **Delete** to choose **Remove from Asset…** for a single selected current file. Check its name before confirming. **Cancel** is the default. This also works in the full viewer and the separate viewer.
 
 Choose **Open** or press **Ctrl+Shift+O** to edit a working copy in the main application for this file type. If you have not assigned one, Open uses the system default. If the program is missing or settings are damaged, check [Applications](applications.md) or use **Open With**.
 

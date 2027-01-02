@@ -26,6 +26,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QMimeData>
+#include "file_drag.hpp"
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -88,6 +89,7 @@ class FileDrop final : public QObject {
     if (event->type() != QEvent::DragEnter && event->type() != QEvent::DragMove &&
         event->type() != QEvent::Drop) return false;
     auto* e = static_cast<QDropEvent*>(event);
+    if (FileDrag::own(e)) { e->ignore(); return true; }
     const auto paths = localFiles(e->mimeData());
     if (paths.isEmpty()) return false;
     e->setDropAction(Qt::CopyAction);
@@ -287,6 +289,7 @@ void FileActions::start(QString action, Inspector* pane, QString file, QStringLi
   request.asset_id = op->key.toStdString();
   request.yes = true;
   if (action != "add") {
+    if (!pane->singleFileHint().isEmpty()) return;
     if (file.isEmpty()) file = pane->file;
     const int index = pane->fileIndexById(file);
     if (index < 0) return;

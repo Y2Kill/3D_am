@@ -11,7 +11,7 @@ Use **Previous asset** and **Next asset** at the top. **3 of 36** means the thir
 
 - **Left** and **Right** move between Assets when the viewer itself has focus. With multiple Assets selected, they move through the selection.
 - **Up** and **Down** move between visible files.
-- **Esc** closes the viewer.
+- **Esc** cancels [file dragging or preparation](files.md#select-and-drag-files) when active. Otherwise it closes the viewer.
 
 Use the [Files](files.md) filter to limit the list before using **Up** and **Down**.
 

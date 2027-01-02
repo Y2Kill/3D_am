@@ -41,6 +41,7 @@ void checkApplicationSearch();
 void checkApplicationLaunch();
 void checkApplicationPage();
 void checkCopies(QString scenario);
+void checkDrag(QString scenario);
 #include "connections.hpp"
 #include "import_dialog.hpp"
 #include "am/services/import/run.hpp"
@@ -2317,6 +2318,12 @@ private slots:
   void applicationSearch() { checkApplicationSearch(); }
   void applicationLaunch() { checkApplicationLaunch(); }
   void applicationPage() { checkApplicationPage(); }
+  void dragSelection() { checkDrag("selection"); }
+  void dragFiles() { checkDrag("files"); }
+  void dragCancel() { checkDrag("cancel"); }
+  void dragReturn() { checkDrag("return"); }
+  void dragRefusal() { checkDrag("refusal"); }
+  void dragLarge() { checkDrag("large"); }
   void copyMenu() { checkCopies("copyMenu"); }
   void copyReplace() { checkCopies("copyReplace"); }
   void copyAdd() { checkCopies("copyAdd"); }

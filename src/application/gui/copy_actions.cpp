@@ -64,7 +64,7 @@ void WorkingCopies::menu(Inspector* pane, QMenu* popup, QString file) {
 }
 
 void WorkingCopies::open(Inspector* pane, QString file, QString program) {
-  if (!available(pane,false) || options.safe_mode) return;
+  if (!available(pane,true)) return;
   if (file.isEmpty()) {
     if (!available(pane,true)) return;
     file = pane->files->currentItem()->data(0,Qt::UserRole+1).toString();

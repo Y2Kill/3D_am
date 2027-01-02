@@ -142,6 +142,7 @@ ModelPanel::ModelPanel(QWidget* parent) : QWidget(parent) {
   saveOne = axisMenu->addAction(tr("Save for This Model"),this,[this] { emit saveAxis(false); });
   saveAll = axisMenu->addAction(tr("Save for All Models in Asset…"),this,[this] { emit saveAxis(true); });
   blocked = axisMenu->addAction(QString{});
+  blocked->setObjectName("axisReason");
   blocked->setEnabled(false);
   blocked->setVisible(false);
   orientation("z");

@@ -1,4 +1,5 @@
 #include "icons.hpp"
+#include "file_drag.hpp"
 #include "application_launch.hpp"
 #include <QPlainTextEdit>
 #include <QMimeData>
@@ -873,10 +874,11 @@ void Inspector::setup(QWidget* parent) {
   copyBanner->setBackgroundRole(QPalette::AlternateBase);
   copyBanner->hide();
   box->addWidget(copyBanner);
-  files = new QTreeWidget;
+  files = new FileDrag(this);
   if (!owner) files->installEventFilter(this);  // Viewers already filter application events.
   files->setObjectName("fileList");
   files->setAccessibleName(tr("Files"));
+  files->setSelectionMode(QAbstractItemView::ExtendedSelection);
   files->setRootIsDecorated(false);
   files->setTextElideMode(Qt::ElideMiddle);
   files->setHeaderLabels({tr("Name"), tr("Type"), tr("Size"), tr("Status")});
@@ -896,13 +898,8 @@ void Inspector::setup(QWidget* parent) {
   files->header()->setSectionResizeMode(0, QHeaderView::Stretch);
   for (int i : {1, 2}) files->header()->setSectionResizeMode(i, QHeaderView::ResizeToContents);
   box->addWidget(files, 1);
-  connect(filter, &QComboBox::currentIndexChanged, this, [this] {
-    const int n = filter->currentData().toInt();
-    for (int i = 0; i < files->topLevelItemCount(); ++i) {
-      auto* item = files->topLevelItem(i);
-      item->setHidden(n && item->data(0, Qt::UserRole).toInt() != n);
-    }
-  });
+  connect(filter, &QComboBox::currentIndexChanged, this, &Inspector::filterFiles);
+  connect(files,&QTreeWidget::itemSelectionChanged,this,&Inspector::selectionChanged);
   connect(files, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
     if (item) showFile(fileIndex(item));
     window->refresh();
@@ -1136,7 +1133,7 @@ bool Inspector::canCover(const QString& id) const {
   if (id.isEmpty() || !canEdit() || (owner ? owner : this)->storageReadOnly) return false;
   for (const auto& f : field(data, "files"))
     if (get(f, "id") == id && get(f, "kind") == "image")
-      return coverHint(id).isEmpty();
+      return singleFileHint().isEmpty() && coverHint(id).isEmpty();
   return false;
 }
 
@@ -1150,8 +1147,59 @@ QString Inspector::coverId() const {
   return selected.isEmpty() ? automaticCover : selected;
 }
 
+QStringList Inspector::selectedFiles() const {
+  QStringList ids;
+  for (int i = 0; i < files->topLevelItemCount(); ++i) {
+    auto* item = files->topLevelItem(i);
+    if (!item->isHidden() && item->isSelected()) ids << item->data(0,Qt::UserRole+1).toString();
+  }
+  return ids;
+}
+
+QString Inspector::singleFileHint() const {
+  const auto selected = files->selectedItems();
+  if (selected.size() > 1) return tr("Select only one file.");
+  if (selected.isEmpty() || selected.first() != files->currentItem() || selected.first()->isHidden())
+    return tr("Select a file.");
+  return {};
+}
+
+void Inspector::selectionChanged() {
+  if (restoringFiles || !files->topLevelItemCount() || data.empty() || row < 0 || window->closed) return;
+  if (!reasonPanel->isHidden() && !openFile->isHidden()) showReason(note->text(),true);
+  syncCover();
+  window->refresh();
+}
+
+void Inspector::filterFiles() {
+  const int group = filter->currentData().toInt();
+  QTreeWidgetItem *first = nullptr, *selected = nullptr;
+  {
+    QSignalBlocker block(files);
+    for (int i = 0; i < files->topLevelItemCount(); ++i) {
+      auto* item = files->topLevelItem(i);
+      bool hide = group && item->data(0,Qt::UserRole).toInt() != group;
+      if (hide) item->setSelected(false);
+      item->setHidden(hide);
+      if (!hide && !first) first = item;
+      if (!hide && !selected && item->isSelected()) selected = item;
+    }
+  }
+  if (restoringFiles) return;
+  if (auto* current = files->currentItem(); current && current->isHidden()) {
+    if (selected) files->setCurrentItem(selected,0,QItemSelectionModel::NoUpdate);
+    else files->setCurrentItem(first);
+  }
+  selectionChanged();
+}
+
 QString Inspector::coverHint(const QString& id) const {
+  // Before the initial preview resolves, there may be rows but no current
+  // file yet. Keep the asset-level reason (e.g. Trash) during that interval.
+  if (files->currentItem() || !files->selectedItems().isEmpty())
+    if (auto hint = singleFileHint(); !hint.isEmpty()) return hint;
   if (auto hint = editHint(); !hint.isEmpty()) return hint;
+  if (!files->currentItem() && files->topLevelItemCount() && !resolvingCover) return singleFileHint();
   const auto selected = coverId();
   if (selected.isEmpty() && resolvingCover) return tr("Checking the cover…");
   if (!selected.isEmpty() && selected == (id.isEmpty() ? file : id))
@@ -1200,6 +1248,7 @@ void Inspector::fileMenu(QPoint pos) {
   if (item) {
     const auto& f = data.at("files").at(fileIndex(item));
     chosen = get(f, "id");
+    if (!item->isSelected()) files->setCurrentItem(item,0,QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);
     window->workingCopies->menu(this,popup,chosen);
     popup->addSeparator();
     if (get(f, "kind") == "image") {
@@ -1213,12 +1262,18 @@ void Inspector::fileMenu(QPoint pos) {
     popup->addAction(icons::get(icons::Name::Copy), tr("Copy SHA-256"), [v = get(f, "sha256")] { QApplication::clipboard()->setText(v); });
     popup->addSeparator();
   }
+  const auto single = singleFileHint();
+  if (!single.isEmpty())
+    for (auto* action : popup->actions()) {
+      action->setEnabled(false);
+      action->setToolTip(single);
+    }
   const auto add = [&](const char* id, QString operation) {
     auto* action = popup->addAction(icons::command(id), window->actions.at(id)->text(), this, [this, asset, chosen, operation] {
       if (!data.empty() && asset == get(data.at("asset"), "id")) window->fileActions->start(operation, this, chosen);
     });
     action->setObjectName(id);
-    const auto hint = window->fileActions->reason(this);
+    const auto hint = operation != "add" && !single.isEmpty() ? single : window->fileActions->reason(this);
     action->setEnabled(hint.isEmpty());
     action->setToolTip(hint);
   };
@@ -1876,6 +1931,13 @@ void Inspector::load(int i, QString selected, Inspector* source) {
     lastImage = source->lastImage;
     lastText = source->lastText;
   }
+  const bool sameAsset = !data.empty() && get(data,"library_id") == catalog->model->row(i).library &&
+                         get(data.at("asset"),"id") == catalog->model->row(i).id;
+  if (source || !sameAsset || files->topLevelItemCount()) {
+    restoringFiles = source || sameAsset;
+    restoreFiles = source ? source->selectedFiles() : sameAsset ? selectedFiles() : QStringList{};
+  }
+  inheritedFilter = source ? source->filter->currentData().toInt() : -1;
   files->clear();
   files->setProperty("markedCover",QString());
   if (data.empty() || get(data,"library_id") != catalog->model->row(i).library ||
@@ -2034,10 +2096,11 @@ void Inspector::resetPreview() {
 void Inspector::showReason(QString message, bool offerOpen) {
   note->setText(message);
   openFile->setVisible(offerOpen);
-  openFile->setEnabled(!window->options.safe);
+  const auto single = singleFileHint();
+  openFile->setEnabled(!window->options.safe && single.isEmpty());
   const auto index = fileIndexById(file);
   const bool denied = offerOpen && index >= 0 && programs::blocked(get(data.at("files")[index],"original_name"));
-  openFile->setToolTip(window->options.safe ? tr("Opening files is disabled in safe mode.") :
+  openFile->setToolTip(!single.isEmpty() ? single : window->options.safe ? tr("Opening files is disabled in safe mode.") :
                        denied ? tr("This file type cannot be opened safely. Use Export instead.") :
                                 tr("Open in another application"));
   reasonPanel->show();
@@ -2060,7 +2123,8 @@ void Inspector::populate(Json doc) {
   }
 #endif
   data = std::move(doc);
-  const int selectedKind = filter->currentData().toInt();
+  const bool restore = std::exchange(restoringFiles,true);
+  const int selectedKind = inheritedFilter >= 0 ? inheritedFilter : filter->currentData().toInt();
   int counts[4]{};
   bool legacy = false;
   if (!owner && files->sortColumn()==1) files->sortByColumn(-1,Qt::AscendingOrder);
@@ -2118,7 +2182,24 @@ void Inspector::populate(Json doc) {
       if (counts[group]) filter->addItem(labels[group].arg(locale.toString(counts[group])),group);
   }
   if (selectedKind && counts[selectedKind]) filter->setCurrentIndex(filter->findData(selectedKind));
-  if (!file.isEmpty() && fileIndexById(file) < 0) file.clear();
+  const QSet<QString> keep(restoreFiles.begin(),restoreFiles.end());
+  restoreFiles.clear();
+  QTreeWidgetItem *current = nullptr, *firstSelected = nullptr, *firstVisible = nullptr;
+  for (int n = 0; n < files->topLevelItemCount(); ++n) {
+    auto* item = files->topLevelItem(n);
+    if (item->isHidden()) continue;
+    if (!firstVisible) firstVisible = item;
+    const auto id = item->data(0,Qt::UserRole+1).toString();
+    if (id == file) current = item;
+    if (restore && keep.contains(id)) {
+      item->setSelected(true);
+      if (!firstSelected) firstSelected = item;
+    }
+  }
+  if (!current) current = firstSelected;
+  if (!current && filter->currentIndex() > 0) current = firstVisible;
+  file = current ? current->data(0,Qt::UserRole+1).toString() : QString{};
+  restoringFiles = false;
   resolvingCover = i && automaticCover.isEmpty() && get(data,"primary_preview").isEmpty() &&
                    (pictures->count() || legacy);
   syncPictures();
@@ -2134,7 +2215,9 @@ void Inspector::populate(Json doc) {
     emptyPreview->show();
     emptyFiles->show();
   } else if (!file.isEmpty()) {
-    files->setCurrentItem(fileItem(fileIndexById(file)));
+    if (firstSelected || (restore && keep.empty() && !file.isEmpty()))
+      files->setCurrentItem(current,0,QItemSelectionModel::NoUpdate);
+    else files->setCurrentItem(current);
   } else if (const int chosen = fileIndexById(primary); chosen >= 0) {
     files->setCurrentItem(fileItem(chosen));
   } else if (resolvingCover) {
@@ -2510,7 +2593,7 @@ void Inspector::showImage(QString chosen) {
           if (get(data.at("files")[i], "id") == file) {
             QSignalBlocker block(files);
             auto* item = fileItem(i);
-            files->setCurrentItem(item);
+            if (files->currentItem() != item) files->setCurrentItem(item);
             activeMode = Mode::picture;
             lastImage = i;
             syncPictures();
@@ -2726,6 +2809,7 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
       !QApplication::activePopupWidget()) {
     const auto* key = static_cast<QKeyEvent*>(event);
     if (key->key() == Qt::Key_Delete && !key->modifiers()) {
+      if (!singleFileHint().isEmpty()) return true;
       // Let explicit bindings win, even if their action is currently disabled.
       for (const auto& [id, binding] : resolveKeys(window->commands.all(), window->config.data.keys))
         if (id != "asset.trash" && binding.custom && binding.assigned == QKeySequence(Qt::Key_Delete))
@@ -2802,6 +2886,7 @@ bool Inspector::eventFilter(QObject* obj, QEvent* event) {
   else if (key == Qt::Key_Right || key == Qt::Key_Left)
     navigate(key == Qt::Key_Right ? 1 : -1);
   else if (key == Qt::Key_Up || key == Qt::Key_Down) {
+    if (obj == files) return false;
     int d = key == Qt::Key_Up ? -1 : 1;
     int i = files->indexOfTopLevelItem(files->currentItem());
     if (i < 0 && d < 0) i = files->topLevelItemCount();

@@ -65,6 +65,8 @@ class Inspector final : public QObject {
   QString editedAsset() const;
   QString editHint() const;
   void openEditor();
+  QString singleFileHint() const;
+  QStringList selectedFiles() const;
   QString coverHint(const QString& id = {}) const;
   void refreshFiles();
   void filesChanged(const QString& library, const QString& asset, const QString& changed);
@@ -103,6 +105,7 @@ class Inspector final : public QObject {
   QPushButton *pictureShow = nullptr, *modelShow = nullptr;
   void syncSensitive();
   friend class FileActions;
+  friend class FileDrag;
   friend class WorkingCopies;
   QWidget* copyBanner = nullptr;
   QToolButton* copyOptions = nullptr;
@@ -140,6 +143,11 @@ class Inspector final : public QObject {
   void checkMenu();
   QWidget *emptyPreview = nullptr, *emptyFiles = nullptr;
   QToolButton* plus = nullptr;
+  int inheritedFilter = -1;
+  QStringList restoreFiles;
+  bool restoringFiles = false;
+  void filterFiles();
+  void selectionChanged();
   QString automaticCover, restoreFile, restoreAsset;
   int fileIndexById(const QString&) const;
   bool resolvingCover = false, coverPending = false;

@@ -870,3 +870,330 @@ void checkCopies(QString scenario) {
   QCOMPARE(readFile(other),original);
   QTRY_VERIFY_WITH_TIMEOUT(button("discardCopy"),90000);
 }
+
+#include "file_drag.hpp"
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QMimeData>
+#include <QUuid>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+
+// Exercise the Windows Unicode file-list reader without a desktop or clipboard.
+// This constructs the DROPFILES block, not Qt's private OLE data object.
+static void checkDropFiles(const QList<QUrl>& urls) {
+  std::wstring names;
+  for (const auto& url : urls) {
+    names += QDir::toNativeSeparators(url.toLocalFile()).toStdWString();
+    names += L'\0';
+  }
+  names += L'\0';
+  auto block = GlobalAlloc(GHND,sizeof(DROPFILES)+names.size()*sizeof(wchar_t));
+  QVERIFY(block);
+  auto cleanup = qScopeGuard([&] { GlobalFree(block); });
+  auto* drop = static_cast<DROPFILES*>(GlobalLock(block));
+  QVERIFY(drop);
+  drop->pFiles = sizeof(DROPFILES);
+  drop->fWide = TRUE;
+  memcpy(drop+1,names.data(),names.size()*sizeof(wchar_t));
+  GlobalUnlock(block);
+  auto h = reinterpret_cast<HDROP>(block);
+  QCOMPARE(DragQueryFileW(h,0xffffffff,nullptr,0),UINT(urls.size()));
+  for (UINT i=0; i<UINT(urls.size()); ++i) {
+    std::wstring name(DragQueryFileW(h,i,nullptr,0)+1,0);
+    const auto length = DragQueryFileW(h,i,name.data(),UINT(name.size()));
+    QCOMPARE(QDir::fromNativeSeparators(QString::fromWCharArray(name.data(),length)),urls[i].toLocalFile());
+  }
+}
+#endif
+
+bool dragFixture(const QString&,bool,bool);
+void checkDrag(QString scenario) {
+  constexpr int timeout = 120000; // hypothesis for loaded CI machines
+  const bool large = scenario == "large";
+  QTemporaryDir dir(scratch()+"/drag-XXXXXX");
+  QVERIFY(dir.isValid());
+  WindowOptions options{dir.path(),dir.filePath("config"),false,{},{}};
+  options.initialLibrary = dir.filePath("library");
+  const auto lib = options.initialLibrary;
+  QVERIFY(dragFixture(lib,large,scenario=="refusal"));
+  const QString first = large ? "large.stl" : "mesh.stl";
+  QString opened;
+  QMutex openedLock;
+  options.programHooks.system = [&](const QString& path) {
+    QMutexLocker lock(&openedLock);
+    opened = QDir::fromNativeSeparators(path);
+    return true;
+  };
+  QList<QUrl> received;
+  int deliveries = 0;
+  std::atomic_bool paused{false};
+  MainWindow w(options);
+  activate(w,first);
+  auto* jobs = w.findChild<JobCenter*>();
+  auto* c = w.findChild<Catalog*>();
+  auto* pane = c->inspector;
+  auto* files = qobject_cast<FileDrag*>(pane->files);
+  QVERIFY(files);
+  auto idle = [&] { QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork(),qPrintable(jobs->activity()),timeout); };
+  idle();
+  const auto before = large ? QByteArray{} : archives(lib);
+  const auto index = readFile(lib+"/.am/index.sqlite");
+  auto state = [&] {
+    auto* label = w.findChild<QLabel*>("dragStatus");
+    auto* notice = files->parentWidget()->findChild<QLabel*>("copyNotice");
+    return QString("selection=%1, deliveries=%2, status=%3, jobs=%4, notice=%5").arg(files->selectedItems().size())
+        .arg(deliveries).arg(label ? label->text() : "none",jobs->activity(),notice ? notice->text() : "none");
+  };
+  auto position = [&](QTreeWidgetItem* item) {
+    files->scrollToItem(item);
+    return files->visualItemRect(item).center();
+  };
+  auto click = [&](QTreeWidgetItem* item,Qt::KeyboardModifiers mods = {}) {
+    QTest::mouseClick(files->viewport(),Qt::LeftButton,mods,position(item));
+  };
+  auto receive = [&](QDrag& drag,Qt::DropActions effects) {
+    QCOMPARE(effects,Qt::CopyAction);
+    const auto shot = qEnvironmentVariable("AM_DRAG_SHOT");
+    if (!shot.isEmpty()) QVERIFY(drag.pixmap().save(shot+"-cursor.png"));
+    QVERIFY(!drag.pixmap().isNull());
+    auto* data = drag.mimeData();
+    QVERIFY(FileDrag::own(data));
+    QMimeData other;
+    other.setUrls(data->urls());
+    other.setData("application/x-am-working-files",QUuid::createUuid().toRfc4122());
+    QVERIFY(!FileDrag::own(&other));
+    received = data->urls();
+    QVERIFY(!received.empty());
+    for (const auto& url : received) {
+      QVERIFY(url.isLocalFile());
+      QVERIFY(url.toLocalFile().startsWith(options.configDir+"/open/files/"));
+      QVERIFY(QFileInfo(url.toLocalFile()).isFile());
+    }
+#ifdef Q_OS_WIN
+    checkDropFiles(received);
+#endif
+    for (auto* target : QList<QWidget*>{&w,files->viewport()}) {
+      QDragEnterEvent enter({2,2},effects,data,Qt::LeftButton,{});
+      QApplication::sendEvent(target,&enter);
+      QVERIFY(!enter.isAccepted());
+    }
+    ++deliveries;
+  };
+  auto press = [&](QTreeWidgetItem* item) {
+    files->receiver = receive;
+    auto* on = files->viewport();
+    const auto p = position(item);
+    QTest::mousePress(on,Qt::LeftButton,{},p);
+    const auto to = p+QPoint(QApplication::startDragDistance()+1,0);
+    QMouseEvent move(QEvent::MouseMove,to,on->mapToGlobal(to),Qt::NoButton,Qt::LeftButton,{});
+    QApplication::sendEvent(on,&move);
+  };
+  auto release = [&] { QTest::mouseRelease(files->viewport(),Qt::LeftButton); };
+  auto send = [&](QTreeWidgetItem* item) {
+    const int previous = deliveries;
+    press(item);
+    QTRY_VERIFY2_WITH_TIMEOUT(deliveries == previous+1 || state().contains("again.") ||
+                              (state().contains(" — ") && !state().contains("Preparing")),qPrintable(state()),timeout);
+    QVERIFY2(deliveries == previous+1,qPrintable(state()));
+    release();
+  };
+  if (scenario == "selection") {
+    for (int mode : {0,1,2}) {
+      if (mode) c->inspector->open(mode==2);
+      auto host = mode == 1 ? c->inspector->viewer : c->inspector->separate;
+      if (mode) {
+        QVERIFY(host);
+        pane = host->findChild<Inspector*>();
+        files = qobject_cast<FileDrag*>(pane->files);
+      }
+      QVERIFY(files);
+      files->window()->activateWindow();
+      files->setFocus();
+      QTRY_VERIFY2_WITH_TIMEOUT(files->hasFocus() && files->topLevelItemCount()==10,qPrintable(state()),timeout);
+      auto* a = files->topLevelItem(0);
+      auto* b = files->topLevelItem(1);
+      click(a);
+      click(b,Qt::ControlModifier);
+      QCOMPARE(files->selectedItems().size(),2);
+      QCOMPARE(files->currentItem(),b);
+      QVERIFY(!w.findChild<QAction*>("asset.open_copy")->isEnabled());
+      QTest::keyClick(files,Qt::Key_Delete);
+      QVERIFY(!w.findChild<QDialog*>("fileConfirmation"));
+      QTest::keyClick(files,Qt::Key_O,Qt::ControlModifier|Qt::ShiftModifier);
+      QVERIFY(!w.findChild<programs::Picker*>());
+      send(a);
+      QCOMPARE(received.size(),2);
+      QCOMPARE(files->selectedItems().size(),2);
+      QCOMPARE(readFile(received[0].toLocalFile()),"first");
+      QCOMPARE(readFile(received[1].toLocalFile()),"second");
+      QVERIFY(received[0]!=received[1]);
+      QCOMPARE(received[0].fileName(),QStringLiteral("деталь.stl"));
+      QCOMPARE(received[1].fileName(),received[0].fileName());
+      emit files->customContextMenuRequested(position(a));
+      auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+      QVERIFY(menu);
+      for (auto* action : menu->actions()) {
+        if (action->isSeparator() || action->objectName()=="asset.add_files") continue;
+        QVERIFY2(!action->isEnabled(),qPrintable(action->text()));
+        QCOMPARE(action->toolTip(),"Select only one file.");
+      }
+      menu->close();
+      QApplication::processEvents();
+      files->window()->activateWindow();
+      files->setFocus();
+      QTRY_VERIFY2_WITH_TIMEOUT(!QApplication::activePopupWidget() && files->hasFocus(),qPrintable(state()),timeout);
+      click(a);
+      QCOMPARE(files->selectedItems().size(),1);
+      QTest::keyClick(files,Qt::Key_Down,Qt::ShiftModifier);
+      QCOMPARE(files->selectedItems().size(),2);
+      QTest::keyClick(files,Qt::Key_A,Qt::ControlModifier);
+      QCOMPARE(files->selectedItems().size(),10);
+      auto* filter = files->parentWidget()->findChild<QComboBox*>("fileFilter");
+      QVERIFY(filter && filter->findData(1)>0);
+      filter->setCurrentIndex(filter->findData(1));
+      QTest::keyClick(files,Qt::Key_A,Qt::ControlModifier);
+      const auto selected = pane->selectedFiles();
+      QVERIFY(!selected.empty() && selected.size()<10);
+      filter->setCurrentIndex(0);
+      QCOMPARE(pane->selectedFiles(),selected);
+      const auto row = c->model->row(0);
+      QSignalSpy loaded(pane,&Inspector::filesReady);
+      pane->filesChanged(row.library,row.id,{});
+      QTRY_VERIFY2_WITH_TIMEOUT(!loaded.empty(),qPrintable(state()),timeout);
+      QCOMPARE(pane->selectedFiles(),selected);
+      click(named(pane,first));
+      QCOMPARE(files->selectedItems().size(),1);
+      click(named(pane,first),Qt::ControlModifier);
+      QVERIFY(files->selectedItems().isEmpty());
+      QCOMPARE(w.findChild<QAction*>("asset.open_copy")->toolTip(),"Select a file.");
+      QTest::keyClick(files,Qt::Key_Delete);
+      QVERIFY(!w.findChild<QDialog*>("fileConfirmation"));
+      click(named(pane,first));
+      if (mode) {
+        idle();
+        // A finished batch must not take Esc away from the viewer.
+        const int previous = deliveries;
+        press(named(pane,first));
+        release();
+        // Each viewer has its own line; state() reads the main window's.
+        auto* line = host->findChild<QLabel*>("dragStatus");
+        QVERIFY(line);
+        QTRY_VERIFY2_WITH_TIMEOUT(!host || line->text().contains("Drag it again"),qPrintable(state()),timeout);
+        QCOMPARE(deliveries,previous);
+        QVERIFY(host);
+        files->setFocus();
+        QTest::keyClick(files,Qt::Key_Escape);
+        QTRY_VERIFY2_WITH_TIMEOUT(!host,qPrintable(QString("Viewer %1 did not close").arg(mode)),timeout);
+      }
+    }
+  } else if (scenario == "cancel") {
+    paused = true;
+    files->beforePrepare = [&](std::stop_token token) {
+      while (paused && !token.stop_requested()) QThread::msleep(5);
+    };
+    press(named(pane,first));
+    QTest::keyClick(files,Qt::Key_Escape);
+    release();
+    auto* button = w.findChild<QPushButton*>("cancelFileDrag");
+    QVERIFY(button && !button->isVisible());
+    QCOMPARE(helpTopic(button),helpTopic(files));
+    press(named(pane,first));
+    release();
+    QVERIFY(button->isVisible());
+    button->setFocus();
+    QTest::keyClick(button,Qt::Key_Space);
+    QVERIFY(!button->isVisible());
+    QCOMPARE(deliveries,0);
+    files->setFocus();
+    press(named(pane,first));
+    release();
+    idle();
+    w.close();
+    QCOMPARE(deliveries,0);
+    return;
+  } else if (scenario == "refusal") {
+    auto denied = [&](QString name) {
+      click(named(pane,first));
+      click(named(pane,name),Qt::ControlModifier);
+      press(named(pane,first));
+      release();
+      QTRY_VERIFY2_WITH_TIMEOUT(state().contains(name),qPrintable(state()),timeout);
+      QCOMPARE(deliveries,0);
+    };
+    files->availableBytes = 8;
+    denied("kit.obj");
+    QVERIFY(QDir(options.configDir+"/open/files").entryList(QDir::Dirs|QDir::NoDotAndDotDot).empty());
+    files->availableBytes.reset();
+    denied("bad.cmd.stl");
+    denied("program.stl");
+    denied("broken.stl");
+  } else if (scenario == "return") {
+    send(named(pane,first));
+    QCOMPARE(received.size(),1);
+    const auto path = received[0].toLocalFile();
+    QVERIFY(saveFile(path,"edited externally"));
+    QTest::keyClick(files,Qt::Key_F5,Qt::ControlModifier);
+    auto* banner = files->parentWidget()->findChild<QWidget*>("copyBanner");
+    QTRY_VERIFY2_WITH_TIMEOUT(banner && banner->isVisible() && w.findChild<QPushButton*>("replaceCopy"),qPrintable(state()),timeout);
+    QCOMPARE(archives(lib),before);
+    if (storageWritable(lib)) {
+      auto* replace = w.findChild<QPushButton*>("replaceCopy");
+      QTRY_VERIFY2_WITH_TIMEOUT(replace->isEnabled(),qPrintable(state()),timeout);
+      QTest::mouseClick(replace,Qt::LeftButton);
+      answer(true);
+      QTRY_VERIFY2_WITH_TIMEOUT(!jobs->hasWork() && !banner->isVisible(),qPrintable(state()),timeout);
+      QVERIFY(archives(lib)!=before);
+      QCOMPARE(readFile(path),"edited externally");
+    }
+    idle();
+    return;
+  } else {
+    auto* item = named(pane,first);
+    const auto shot = qEnvironmentVariable("AM_DRAG_SHOT");
+    if (!shot.isEmpty()) {
+      w.findChild<QAction*>("theme."+qEnvironmentVariable("AM_DRAG_THEME"))->trigger();
+      paused = true;
+      files->beforePrepare = [&](std::stop_token token) {
+        while (paused && !token.stop_requested()) QThread::msleep(5);
+      };
+    }
+    press(item);
+    release();
+    if (!shot.isEmpty()) {
+      QApplication::processEvents();
+      QVERIFY(w.grab().save(shot+"-progress.png"));
+      paused = false;
+    }
+    QTRY_VERIFY2_WITH_TIMEOUT(state().contains("Drag it again"),qPrintable(state()),timeout);
+    QCOMPARE(deliveries,0);
+    if (!shot.isEmpty()) QVERIFY(w.grab().save(shot+"-ready.png"));
+    send(item);
+    QCOMPARE(received.size(),1);
+    if (large) {
+      QFile f(received.first().toLocalFile());
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      QCOMPARE(f.size(),1073741825LL);
+      QVERIFY(f.seek(f.size()-1));
+      QCOMPARE(f.read(1),"X");
+    } else {
+      QCOMPARE(readFile(received.first().toLocalFile()),"original");
+      files->setFocus();
+      QTest::keyClick(files,Qt::Key_O,Qt::ControlModifier|Qt::ShiftModifier);
+      auto openedPath = [&] { QMutexLocker lock(&openedLock); return opened; };
+      QTRY_VERIFY2_WITH_TIMEOUT(!openedPath().isEmpty(),qPrintable(state()),timeout);
+      QCOMPARE(openedPath(),received.first().toLocalFile());
+      click(named(pane,"kit.obj"));
+      send(named(pane,"kit.obj"));
+      QCOMPARE(received.size(),1);
+      auto folder = QFileInfo(received.first().toLocalFile()).dir();
+      QCOMPARE(readFile(folder.filePath("kit.mtl")),"map_Kd paint.png\n");
+      QCOMPARE(readFile(folder.filePath("paint.png")),"paint");
+    }
+  }
+  idle();
+  if (!large) QCOMPARE(archives(lib),before);
+  QCOMPARE(readFile(lib+"/.am/index.sqlite"),index);
+}

@@ -111,6 +111,7 @@ QString helpTopic(QWidget* focus) {
   for (auto* widget = focus; widget; widget = widget->parentWidget()) {
     auto name = widget->objectName();
     if (name == "modelAxisMenu" || name == "saveOrientation") name = "modelUp";
+    if (name == "cancelFileDrag") name = "fileList";
     if (name == "copyBanner" || name == "copyOptions") name = "copyMenu";
     if (name.startsWith("input-license.") || name.startsWith("row-license.") || name.startsWith("fill-license."))
       name = "editorSection-authors";

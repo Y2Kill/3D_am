@@ -5,6 +5,7 @@
 #include <QSet>
 
 class Inspector;
+class FileDrag;
 class QMenu;
 class MainWindow;
 class WorkingCopies final : public QObject {
@@ -23,6 +24,8 @@ class WorkingCopies final : public QObject {
  signals:
   void refreshed();
  private:
+  friend class FileDrag;
+  QPointer<FileDrag> dragging;
   using Copy = am::application::copies::Copy;
   using FileInfo = am::application::copies::File;
   using Return = am::application::copies::Return;
